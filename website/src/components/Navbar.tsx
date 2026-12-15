@@ -27,8 +27,8 @@ export function Navbar() {
     { name: "Главная", href: "/", icon: IconHome },
     { name: "Новости", href: "/minecraft-news", icon: IconNews },
     { name: "Обновления", href: "/changelog", icon: IconHistory },
-    { name: "Моды", href: "/mods", icon: IconPuzzle },
-    { name: "База знаний", href: "/faq", icon: IconHelp },
+    { name: "Каталог", href: "/modpacks", icon: IconPuzzle },
+    { name: "Wiki", href: "/wiki", icon: IconHelp },
   ];
 
   return (
@@ -60,9 +60,9 @@ export function Navbar() {
         </Link>
 
         {/* Десктопная навигация */}
-        <nav className="hidden lg:flex items-center gap-1 xl:gap-2 font-mono text-xs uppercase tracking-wider">
+        <nav className="hidden min-[1360px]:flex items-center gap-1 xl:gap-2 font-mono text-xs uppercase tracking-wider">
           {navLinks.map((link) => {
-            const isActive = pathname === link.href || (link.href !== "/" && pathname.startsWith(link.href));
+            const isActive = (link.href === "/wiki" && ["/migration","/security","/faq"].includes(pathname)) || pathname === link.href || (link.href !== "/" && pathname.startsWith(link.href));
             return (
               <Link
                 key={link.href}
@@ -81,7 +81,7 @@ export function Navbar() {
         </nav>
 
         {/* Правый блок кнопок */}
-        <div className="hidden sm:flex items-center gap-2.5 shrink-0">
+        <div className="hidden min-[1360px]:flex items-center gap-2.5 shrink-0">
           <a
             href="https://t.me/redpanda_launcher"
             target="_blank"
@@ -110,7 +110,7 @@ export function Navbar() {
         </div>
 
         {/* Мобильная кнопка меню */}
-        <div className="lg:hidden flex items-center gap-2">
+        <div className="min-[1360px]:hidden flex items-center gap-2">
           <Link
             href="/download"
             className="flex items-center gap-1 bg-primary text-black px-2.5 py-2 font-display font-bold text-[10px] uppercase min-h-10"
@@ -130,10 +130,10 @@ export function Navbar() {
 
       {/* Мобильное выпадающее меню */}
       {mobileMenuOpen && (
-        <div className="lg:hidden border-b border-border bg-card/98 px-3 sm:px-4 py-3 sm:py-4 space-y-2 backdrop-blur-xl">
+        <div className="min-[1360px]:hidden border-b border-border bg-card/98 px-3 sm:px-4 py-3 sm:py-4 space-y-2 backdrop-blur-xl">
           <nav className="flex flex-col space-y-1 font-mono text-xs uppercase">
             {navLinks.map((link) => {
-              const isActive = pathname === link.href || (link.href !== "/" && pathname.startsWith(link.href));
+              const isActive = (link.href === "/wiki" && ["/migration","/security","/faq"].includes(pathname)) || pathname === link.href || (link.href !== "/" && pathname.startsWith(link.href));
               return (
                 <Link
                   key={link.href}
@@ -188,3 +188,5 @@ export function Navbar() {
     </header>
   );
 }
+
+

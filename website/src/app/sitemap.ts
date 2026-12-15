@@ -1,3 +1,4 @@
+import { guides } from "../data/guides";
 import { MetadataRoute } from "next";
 import { MINECRAFT_NEWS } from "../data/minecraftNews";
 
@@ -51,5 +52,14 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: 0.8,
   }));
 
-  return [...staticRoutes, ...newsRoutes];
+  return [
+    ...staticRoutes,
+    ...newsRoutes,
+    ...[
+      "wiki","modpacks","share",
+      "migration",
+      "security",
+      ...guides.map((g) => "wiki/" + g.slug),
+    ].map((path) => ({ url: baseUrl + "/" + path })),
+  ];
 }

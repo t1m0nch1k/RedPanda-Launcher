@@ -1,0 +1,392 @@
+.lab {
+  font:
+    17px/1.55 Arial,
+    sans-serif;
+  --hot: #ff702e;
+}
+.labwrap {
+  width: min(1200px, 90%);
+  margin: auto;
+}
+.lab section {
+  padding: 80px 0;
+  border-bottom: 1px solid #303138;
+  scroll-margin-top: 70px;
+}
+.lab small,
+.meta,
+.strip,
+.bar,
+.compare span {
+  font: bold 13px/1.6 monospace;
+  letter-spacing: 0.07em;
+}
+.lab small {
+  color: var(--hot);
+  text-transform: uppercase;
+}
+.land {
+  background:
+    linear-gradient(90deg, #090a0efa 5%, #0d0e13da 40%, #16101c20 85%),
+    linear-gradient(0deg, #0e0f12, transparent 35%),
+    url(/hero_sunset.jpg) center/cover;
+}
+.heroLab {
+  min-height: clamp(530px, 42vw, 650px);
+  display: flex;
+  align-items: center;
+  position: relative;
+  padding: 65px 0;
+  isolation: isolate;
+}
+.lab h1,
+.lab h2,
+.lab h3 {
+  font-family: Arial, sans-serif;
+  font-weight: 900;
+  letter-spacing: -0.05em;
+  line-height: 1.04;
+}
+.lab h1 {
+  font-size: clamp(40px, 6.1vw, 86px);
+  margin: 22px 0;
+}
+.lab em {
+  font-style: normal;
+  color: var(--hot);
+}
+.lab p {
+  color: #c3c6cf;
+  max-width: 56ch;
+}
+.heroLab p {
+  font-size: 20px;
+  max-width: 490px;
+  color: #edebea;
+}
+.panda {
+  position: absolute;
+  width: 43%;
+  right: 0;
+  max-height: 92%;
+  object-fit: contain;
+  z-index: -1;
+  filter: drop-shadow(0 16px 25px #0007);
+}
+.actions,
+.paint,
+.tabs,
+.bar,
+.line,
+.strip {
+  display: flex;
+  align-items: center;
+}
+.actions {
+  gap: 26px;
+  margin: 32px 0 16px;
+  flex-wrap: wrap;
+}
+.actions a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: bold;
+}
+.actions a:first-child {
+  background: var(--hot);
+  color: #110f10;
+  padding: 17px 24px;
+  box-shadow: 4px 4px #722c11;
+}
+.actions a:hover,
+.lab button:hover {
+  filter: brightness(1.18);
+  text-decoration: underline;
+}
+.meta {
+  color: #b4b1b1;
+  font-weight: 400;
+}
+.strip {
+  padding: 20px 5%;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px 5vw;
+  background: #18191e;
+  border-block: 1px solid #33343b;
+  font-size: 16px;
+}
+.strip span:before {
+  content: "+";
+  color: var(--hot);
+  margin-right: 9px;
+}
+.lab h2 {
+  font-size: clamp(34px, 4vw, 55px);
+  margin: 15px 0 28px;
+}
+.demo {
+  display: grid;
+  grid-template-columns: 37% 57%;
+  gap: 6%;
+  align-items: center;
+}
+.paint {
+  gap: 10px;
+  margin: 25px 0 12px;
+  flex-wrap: wrap;
+}
+.paint > * {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #494952;
+}
+.paint button {
+  color: #101011;
+}
+.paint button[aria-pressed="true"] {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+.paint input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.paint label:focus-within {
+  outline: 2px solid white;
+}
+.lab button,
+.lab summary {
+  cursor: pointer;
+}
+.mock {
+  background: linear-gradient(
+    130deg,
+    color-mix(in srgb, var(--ink) 12%, #15161b),
+    #15161b 75%
+  );
+  padding: 24px;
+  border: 1px solid #48494e;
+  box-shadow: 6px 6px var(--ink);
+}
+.bar {
+  gap: 10px;
+  font-size: 16px;
+}
+.bar span,
+.line span {
+  margin-left: auto;
+  color: #b9bac4;
+  font-size: 14px;
+}
+.tabs {
+  margin: 24px 0 12px;
+  gap: 4px;
+}
+.tabs button {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  padding: 12px 0;
+  font-size: 14px;
+  font-weight: bold;
+}
+.tabs button[aria-pressed="true"] {
+  background: var(--ink);
+  color: contrast-color(var(--ink));
+}
+.line {
+  background: #101116c9;
+  margin: 6px 0;
+  gap: 12px;
+  padding: 15px;
+  font-size: 16px;
+  border-left: 3px solid var(--ink);
+}
+.line svg {
+  color: var(--ink);
+}
+.mock p {
+  font-size: 15px;
+  margin-top: 18px;
+  min-height: 3em;
+}
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+}
+.steps article {
+  padding: 26px;
+  background: #18191e;
+  border: 1px solid #31333c;
+  display: flex;
+  flex-direction: column;
+}
+.steps h3 {
+  margin: 18px 0;
+  font-size: 26px;
+}
+.steps article p {
+  margin-bottom: 20px;
+}
+.steps article a,
+.lab section > a,
+.compare a {
+  color: var(--hot);
+  font-weight: bold;
+  margin-top: auto;
+}
+.lab section > a {
+  display: inline-block;
+  margin-top: 25px;
+}
+.lab section a:hover {
+  text-decoration: underline;
+}
+.compare {
+  margin-top: 30px;
+}
+.compare > div {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 2fr;
+  gap: 15px;
+  align-items: center;
+}
+.compare a {
+  margin: 0;
+}
+.compare > div,
+.lab details {
+  padding: 22px 0;
+  border-top: 1px solid #383941;
+}
+.lab summary {
+  font-weight: bold;
+  font-size: 19px;
+}
+.lab details p {
+  margin-top: 15px;
+  max-width: 80ch;
+}
+@media (max-width: 940px) {
+  .demo,
+  .steps {
+    grid-template-columns: 1fr;
+    gap: 32px;
+  }
+  .heroLab p {
+    max-width: 54vw;
+  }
+  .panda {
+    right: -4%;
+  }
+  .compare > div {
+    grid-template-columns: 1fr 1fr;
+  }
+  .compare p {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 680px) {
+  .heroLab {
+    padding: 32px 0 12px;
+    display: block;
+    text-align: center;
+  }
+  .panda {
+    position: relative;
+    width: 65%;
+    margin: 12px auto 0;
+    right: auto;
+    max-height: 230px;
+  }
+  .land {
+    background:
+      linear-gradient(#0b0c11 4%, #0b0c11ea 45%, transparent 80%, #0e0f12),
+      url(/hero_sunset.jpg) center bottom/cover;
+  }
+  .lab h1 {
+    font-size: 11.2vw;
+    margin: 14px 0;
+  }
+  .heroLab p {
+    font-size: 16px;
+    max-width: 100%;
+  }
+  .meta,
+  .lab small {
+    font-size: 11px;
+  }
+  .actions {
+    flex-direction: column;
+    gap: 14px;
+    margin: 18px 0 10px;
+  }
+  .strip {
+    font-size: 12px;
+    gap: 8px 15px;
+  }
+  .lab section {
+    padding: 45px 0;
+  }
+  .mock {
+    padding: 12px;
+    min-width: 0;
+  }
+  .tabs button {
+    font-size: 12px;
+  }
+  .line {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2px 10px;
+    padding: 10px;
+  }
+  .line svg {
+    grid-row: span 2;
+  }
+  .line span {
+    margin: 0;
+    font-size: 12px;
+  }
+  .paint {
+    gap: 8px;
+  }
+  .paint > * {
+    width: 34px;
+    height: 34px;
+  }
+  .compare > div {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}
+.gallery > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 26px;
+  margin-top: 24px;
+}
+.gallery img {
+  border: 1px solid #44454a;
+  margin-bottom: 8px;
+  width: 100%;
+}
+.gallery a:hover img {
+  border-color: var(--hot);
+}
+@media (max-width: 680px) {
+  .gallery > div {
+    grid-template-columns: 1fr;
+  }
+}

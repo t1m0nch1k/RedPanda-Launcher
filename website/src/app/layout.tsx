@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import { CookieBanner } from "../components/CookieBanner";
 import { ScrollToTop } from "../components/ScrollToTop";
-import { YandexAds } from "../components/YandexAds";
 
 const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? "0.3.8";
 
@@ -124,10 +122,8 @@ export default function RootLayout({
       </head>
       <body className="min-h-full flex flex-col antialiased bg-background text-text">
         {children}
-        <CookieBanner />
         <ScrollToTop />
 
-        <YandexAds />
       </body>
     </html>
   );

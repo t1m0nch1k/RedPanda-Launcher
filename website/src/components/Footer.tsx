@@ -75,11 +75,14 @@ export function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/mods" className="hover:text-foreground transition-colors flex items-center gap-1">
+                <Link href="/modpacks">Модпаки</Link><Link href="/share">Обмен темами</Link><Link href="/mods" className="hover:text-foreground transition-colors flex items-center gap-1">
                   <span>Каталог модов</span>
                 </Link>
               </li>
               <li>
+                <Link href="/wiki">Wiki</Link>
+                <Link href="/migration">Переход с другого лаунчера</Link>
+                <Link href="/security">Центр безопасности</Link>
                 <Link href="/faq" className="hover:text-foreground transition-colors flex items-center gap-1">
                   <span>База знаний (FAQ)</span>
                 </Link>

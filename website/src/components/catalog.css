@@ -1,0 +1,84 @@
+.catalogForm {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr 1fr 1fr auto;
+  align-items: end;
+  gap: 12px;
+}
+.catalogForm label {
+  font-size: 14px;
+  color: #b8bdc7;
+  min-width: 0;
+}
+.catalogForm input,
+.catalogForm select {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  height: 46px;
+  background: #191b20;
+  border: 1px solid #44454a;
+  padding: 0 12px;
+  color: white;
+  font-size: 16px;
+}
+.projectCard {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.projectCard img {
+  width: 54px;
+  height: 54px;
+  object-fit: contain;
+}
+.projectCard p {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.projectCard footer {
+  margin-top: auto;
+  padding-top: 18px;
+  font-size: 14px;
+}
+.manual .launchLab {
+  padding: 14px 18px;
+  background: var(--hot);
+  color: black;
+}
+.manual .launchLab:hover {
+  color: black;
+}
+.projectImages {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 15px;
+}
+.projectImages img {
+  width: 100%;
+  height: auto;
+}
+@media (max-width: 850px) {
+  .catalogForm {
+    grid-template-columns: 1fr 1fr;
+  }
+  .projectImages {
+    grid-template-columns: 1fr;
+  }
+  .catalogForm button {
+    grid-column: span 2;
+  }
+}
+@media (max-width: 420px) {
+  .catalogForm {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+@media (min-width: 851px) {
+  .manual .catalogForm button {
+    height: 46px;
+  }
+}

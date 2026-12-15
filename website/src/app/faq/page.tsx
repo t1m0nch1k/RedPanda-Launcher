@@ -11,7 +11,7 @@ export default function FaqPage() {
   const [selectedCategory, setSelectedCategory] = useState<string>("Все");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
-  const categories = ["Все", "Установка и Запуск", "Мультиплеер", "Моды и Шейдеры", "Безопасность", "Производительность"];
+  const categories = ["Все", "О проекте", "Установка и Запуск", "Мультиплеер", "Моды и Шейдеры", "Безопасность", "Производительность"];
 
   const filteredFaq = FAQ_ITEMS.filter((item) => {
     const matchesCat = selectedCategory === "Все" || item.category === selectedCategory;
