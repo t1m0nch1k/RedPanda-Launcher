@@ -224,16 +224,16 @@ export default function ModrinthBrowser({ instance, onClose, projectType = "mod"
                     <div className="flex-1 ml-2">
                         <span className="deck-modal-eyebrow">REDPANDA / MODRINTH CATALOG</span>
                         <h3 className="deck-modal-title">{browserTitle}</h3>
-                        {instance ? <p className="text-xs text-[#a69284] font-mono mt-0.5">{t("modrinth.search_for")} {instance.game_version} {instance.loader_type}</p> : null}
+                        {instance ? <p className="text-xs text-muted font-mono mt-0.5">{t("modrinth.search_for")} {instance.game_version} {instance.loader_type}</p> : null}
                     </div>
                 </div>
 
                 {/* Content */}
-                <div className="flex-1 flex overflow-hidden bg-[#1a1410]">
+                <div className="flex-1 flex overflow-hidden bg-card">
                     
                     {/* Category Sidebar */}
-                    <div className="w-48 border-r border-[#33241b] bg-[#17120e] flex flex-col overflow-y-auto shrink-0 custom-scrollbar">
-                         <div className="p-3 text-[11px] font-mono font-bold text-[#a69284] uppercase tracking-wider sticky top-0 bg-[#17120e]/95 z-10 border-b border-[#33241b]">
+                    <div className="w-48 border-r border-border bg-background flex flex-col overflow-y-auto shrink-0 custom-scrollbar">
+                         <div className="p-3 text-[11px] font-mono font-bold text-muted uppercase tracking-wider sticky top-0 bg-[color:color-mix(in_srgb,var(--color-bg)_95%,transparent)] z-10 border-b border-border">
                              {t("modrinth.categories")}
                          </div>
                          <div className="p-2 flex flex-col gap-0.5">

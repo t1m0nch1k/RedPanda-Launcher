@@ -15,7 +15,7 @@ import {
   getErrorMessage
 } from "../../lib/ipc";
 import { invoke } from "@tauri-apps/api/core";
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { open, save, confirm } from "@tauri-apps/plugin-dialog";
 import { toast } from "../Toast";
 
 interface WorldsTabProps {
@@ -24,6 +24,7 @@ interface WorldsTabProps {
 
 export default function WorldsTab({ instanceId }: WorldsTabProps) {
   const [worlds, setWorlds] = useState<WorldSummary[]>([]);
+  const [backups, setBackups] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionInProgress, setActionInProgress] = useState<string | null>(null);
 
@@ -39,6 +40,7 @@ export default function WorldsTab({ instanceId }: WorldsTabProps) {
     try {
       const data = await getInstanceWorlds(instanceId);
       setWorlds(data);
+      setBackups(await invoke<string[]>("list_backups", { instanceId }));
     } catch (e) {
       console.error("Failed to load worlds:", e);
       toast.error("Не удалось загрузить список миров: " + getErrorMessage(e));
@@ -73,9 +75,29 @@ export default function WorldsTab({ instanceId }: WorldsTabProps) {
     setActionInProgress(`backup-${world.folder_name}`);
     try {
       const backupPath = await backupInstanceWorld(instanceId, world.folder_name);
+      await loadWorlds();
       toast.success(`Бэкап мира сохранён: ${backupPath.split(/[\\/]/).pop()}`);
     } catch (e) {
       toast.error(`Ошибка создания бэкапа: ${getErrorMessage(e)}`);
+    } finally {
+      setActionInProgress(null);
+    }
+  };
+
+  const restore = async (filename: string) => {
+    if (!filename || actionInProgress) return;
+    const accepted = await confirm(
+      "Миры из архива появятся рядом с текущими. При совпадении имён лаунчер добавит номер к имени копии.",
+      { title: "Восстановить " + filename + "?", okLabel: "Восстановить", cancelLabel: "Отмена" },
+    );
+    if (!accepted) return;
+    setActionInProgress("restore");
+    try {
+      await invoke("restore_backup", { instanceId, filename });
+      await loadWorlds();
+      toast.success("Миры восстановлены");
+    } catch (error) {
+      toast.error(getErrorMessage(error));
     } finally {
       setActionInProgress(null);
     }
@@ -184,6 +206,18 @@ export default function WorldsTab({ instanceId }: WorldsTabProps) {
         </div>
 
         <div className="flex items-center space-x-2">
+          {backups.length > 0 && (
+            <select
+              aria-label="Восстановить резервную копию"
+              className="max-w-44 bg-surface text-text text-sm rounded-lg border border-border px-2 py-1.5"
+              disabled={!!actionInProgress}
+              value=""
+              onChange={event => void restore(event.target.value)}
+            >
+              <option value="">Восстановить…</option>
+              {backups.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>
+          )}
           <button
             onClick={handleImport}
             className="flex items-center space-x-1.5 px-3 py-1.5 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 rounded-lg text-sm transition-colors"

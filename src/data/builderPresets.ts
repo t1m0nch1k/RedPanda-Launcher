@@ -231,8 +231,7 @@ export const CURATED_MODS: CuratedMod[] = [
     loaders: ["Fabric", "Quilt"],
     minVersion: "1.16.5",
     maxVersion: "1.21.1",
-    isCore: true,
-    recommended: true,
+    recommended: false,
   },
   {
     id: "lithium",

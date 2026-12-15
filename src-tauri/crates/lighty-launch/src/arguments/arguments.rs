@@ -303,7 +303,11 @@ fn create_variable_map<T: VersionInfo>(
         map.insert(KEY_AUTH_UUID.into(), uuid.into());
         map.insert(KEY_AUTH_ACCESS_TOKEN.into(), access_token.into());
         map.insert(KEY_AUTH_XUID.into(), xuid.into());
-        map.insert(KEY_CLIENT_ID.into(), lighty_core::AppState::client_id().to_string());
+        let client_id = match profile.map(|p| &p.provider) {
+            Some(AuthProvider::Microsoft { client_id, .. }) => client_id.as_str(),
+            _ => lighty_core::AppState::client_id(),
+        };
+        map.insert(KEY_CLIENT_ID.into(), client_id.to_owned());
         map.insert(KEY_USER_TYPE.into(), user_type.into());
         map.insert(KEY_USER_PROPERTIES.into(), DEFAULT_USER_PROPERTIES.into());
 

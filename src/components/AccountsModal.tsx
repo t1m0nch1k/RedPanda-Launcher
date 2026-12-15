@@ -226,7 +226,7 @@ export default function AccountsModal({ onClose, onOpenWardrobe, onAccountSelect
         {/* Header */}
         <div className="deck-modal-header !py-3.5 !px-5">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 bg-[#291b14] border border-[#f55e1d]/40 rounded-lg flex items-center justify-center text-[#f55e1d] shadow-[0_0_12px_rgba(245,94,29,0.2)]">
+            <div className="w-9 h-9 bg-card-hover border border-primary/40 rounded-lg flex items-center justify-center text-primary shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.2)]">
               <User size={18} />
             </div>
             <div>
@@ -244,19 +244,19 @@ export default function AccountsModal({ onClose, onOpenWardrobe, onAccountSelect
         </div>
 
         {/* Content Split Layout */}
-        <div className="flex-1 grid grid-cols-[1fr_360px] max-[850px]:grid-cols-1 min-h-0 overflow-hidden bg-[#120d0a]">
+        <div className="flex-1 grid grid-cols-[1fr_360px] max-[850px]:grid-cols-1 min-h-0 overflow-hidden bg-background">
           {/* Left: Saved Accounts List */}
-          <div className="flex flex-col border-r border-[#261a14] min-h-0 overflow-hidden">
-            <div className="px-5 py-3 border-b border-[#241912] bg-[#16100d] flex items-center justify-between">
+          <div className="flex flex-col border-r border-card min-h-0 overflow-hidden">
+            <div className="px-5 py-3 border-b border-card bg-background flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-mono font-bold uppercase text-[#f5ece5]">
+                <span className="text-xs font-mono font-bold uppercase text-text">
                   Сохранённые профили
                 </span>
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#201712] border border-[#332218] text-[#f55e1d] font-bold">
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-card border border-border text-primary font-bold">
                   {accounts.length}
                 </span>
               </div>
-              <span className="text-[11px] text-[#8c7769] font-mono">
+              <span className="text-[11px] text-muted font-mono">
                 Кликните для выбора активного
               </span>
             </div>
@@ -270,13 +270,13 @@ export default function AccountsModal({ onClose, onOpenWardrobe, onAccountSelect
                     onClick={() => handleSelectAccount(acc.id)}
                     className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 group ${
                       isActive 
-                        ? "bg-[#221610] border-[#f55e1d] shadow-[0_0_20px_rgba(245,94,29,0.25)]" 
-                        : "bg-[#16110e] border-[#291c15] hover:border-[#3d2a1f] hover:bg-[#1a1310]"
+                        ? "bg-card border-primary shadow-[0_0_20px_rgb(var(--color-primary-rgb)_/_0.25)]"
+                        : "bg-background border-card-hover hover:border-border hover:bg-card"
                     }`}
                   >
                     {/* Avatar & Info */}
                     <div className="flex items-center gap-3.5 min-w-0">
-                      <div className="w-10 h-10 rounded-lg overflow-hidden bg-[#0d0907] border border-[#38261b] flex-shrink-0 relative">
+                      <div className="w-10 h-10 rounded-lg overflow-hidden bg-background border border-border flex-shrink-0 relative">
                         <img 
                           src={getAvatarUrl(acc)} 
                           alt="" 
@@ -284,7 +284,7 @@ export default function AccountsModal({ onClose, onOpenWardrobe, onAccountSelect
                           className="w-full h-full object-cover rendering-pixelated"
                         />
                         {isActive && (
-                          <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#f55e1d] border-2 border-[#120d0a]" />
+                          <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-primary border-2 border-background" />
                         )}
                       </div>
 
@@ -294,16 +294,16 @@ export default function AccountsModal({ onClose, onOpenWardrobe, onAccountSelect
                             {acc.username}
                           </span>
                           {isActive && (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-[#f55e1d]/20 text-[#f55e1d] border border-[#f55e1d]/40">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-primary/20 text-primary border border-primary/40">
                               АКТИВЕН
                             </span>
                           )}
                         </div>
 
-                        <div className="flex items-center gap-2 mt-0.5 text-xs text-[#8c7769] font-mono">
+                        <div className="flex items-center gap-2 mt-0.5 text-xs text-muted font-mono">
                           <span className={
                             acc.account_type === "Microsoft" ? "text-[#00a4ef]" :
-                            acc.account_type === "ElyBy" ? "text-[#a855f7]" : "text-[#bda495]"
+                            acc.account_type === "ElyBy" ? "text-[#a855f7]" : "text-muted"
                           }>
                             {acc.account_type === "Microsoft" ? "Microsoft" :
                              acc.account_type === "ElyBy" ? "Ely.by" : "Офлайн"}
@@ -325,10 +325,10 @@ export default function AccountsModal({ onClose, onOpenWardrobe, onAccountSelect
                             onClose();
                             onOpenWardrobe(acc);
                           }}
-                          className="px-2.5 py-1.5 rounded-lg bg-[#201813] hover:bg-[#2e2018] text-[#c9b7a9] hover:text-white border border-[#38271e] text-xs font-mono font-semibold flex items-center gap-1.5 transition-all"
+                          className="px-2.5 py-1.5 rounded-lg bg-card hover:bg-card-hover text-muted hover:text-white border border-border text-xs font-mono font-semibold flex items-center gap-1.5 transition-all"
                           title="Сменить скин в гардеробе"
                         >
-                          <Shirt size={13} className="text-[#f55e1d]" />
+                          <Shirt size={13} className="text-primary" />
                           <span>Скин</span>
                         </button>
                       )}
@@ -336,7 +336,7 @@ export default function AccountsModal({ onClose, onOpenWardrobe, onAccountSelect
                       {!isActive && (
                         <button
                           onClick={() => handleSelectAccount(acc.id)}
-                          className="px-2.5 py-1.5 rounded-lg bg-[#241a13] hover:bg-[#f55e1d] text-[#c9b7a9] hover:text-white border border-[#38271e] hover:border-[#f55e1d] text-xs font-mono font-bold transition-all"
+                          className="px-2.5 py-1.5 rounded-lg bg-card hover:bg-primary text-muted hover:text-white border border-border hover:border-primary text-xs font-mono font-bold transition-all"
                           title="Сделать активным"
                         >
                           Выбрать
@@ -345,7 +345,7 @@ export default function AccountsModal({ onClose, onOpenWardrobe, onAccountSelect
 
                       <button
                         onClick={() => handleRemoveAccount(acc.id, acc.username)}
-                        className="p-1.5 text-[#8c7769] hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-all"
+                        className="p-1.5 text-muted hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-all"
                         title="Удалить профиль"
                       >
                         <Trash2 size={15} />
@@ -356,9 +356,9 @@ export default function AccountsModal({ onClose, onOpenWardrobe, onAccountSelect
               })}
 
               {accounts.length === 0 && (
-                <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-[#8c7769] font-mono">
-                  <User size={36} className="mb-3 text-[#523c2e]" />
-                  <p className="text-sm font-semibold text-[#d4c3b5] mb-1">Нет профилей</p>
+                <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-muted font-mono">
+                  <User size={36} className="mb-3 text-[color:var(--rp-border-highlight)]" />
+                  <p className="text-sm font-semibold text-text mb-1">Нет профилей</p>
                   <p className="text-xs max-w-xs">
                     Добавьте никнейм справа или авторизуйтесь через Ely.by или Microsoft
                   </p>
@@ -368,22 +368,22 @@ export default function AccountsModal({ onClose, onOpenWardrobe, onAccountSelect
           </div>
 
           {/* Right: Add Account Section */}
-          <div className="flex flex-col bg-[#16100d] p-5 min-h-0 overflow-y-auto custom-scrollbar">
+          <div className="flex flex-col bg-background p-5 min-h-0 overflow-y-auto custom-scrollbar">
             <div className="flex items-center gap-2 mb-4">
-              <Plus size={16} className="text-[#f55e1d]" />
+              <Plus size={16} className="text-primary" />
               <h3 className="font-bold text-sm text-white font-sans uppercase tracking-wider">
                 Добавить аккаунт
               </h3>
             </div>
 
             {/* Method Tabs */}
-            <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#100b08] border border-[#2b1d16] rounded-xl mb-4">
+            <div className="grid grid-cols-3 gap-1.5 p-1 bg-background border border-card-hover rounded-xl mb-4">
               <button
                 onClick={() => setAddMethod("offline")}
                 className={`py-2 rounded-lg text-xs font-mono font-bold transition-all ${
                   addMethod === "offline" 
-                    ? "bg-[#241812] text-[#f55e1d] border border-[#3d271c] shadow" 
-                    : "text-[#8c7769] hover:text-white"
+                    ? "bg-card text-primary border border-border shadow"
+                    : "text-muted hover:text-white"
                 }`}
               >
                 Офлайн
@@ -393,7 +393,7 @@ export default function AccountsModal({ onClose, onOpenWardrobe, onAccountSelect
                 className={`py-2 rounded-lg text-xs font-mono font-bold transition-all ${
                   addMethod === "elyby" 
                     ? "bg-[#20152a] text-[#a855f7] border border-[#3b2352] shadow" 
-                    : "text-[#8c7769] hover:text-white"
+                    : "text-muted hover:text-white"
                 }`}
               >
                 Ely.by
@@ -403,7 +403,7 @@ export default function AccountsModal({ onClose, onOpenWardrobe, onAccountSelect
                 className={`py-2 rounded-lg text-xs font-mono font-bold transition-all ${
                   addMethod === "microsoft" 
                     ? "bg-[#14212b] text-[#00a4ef] border border-[#1e3b4f] shadow" 
-                    : "text-[#8c7769] hover:text-white"
+                    : "text-muted hover:text-white"
                 }`}
               >
                 Microsoft
@@ -413,12 +413,12 @@ export default function AccountsModal({ onClose, onOpenWardrobe, onAccountSelect
             {/* Offline Form */}
             {addMethod === "offline" && (
               <div className="flex flex-col gap-4 flex-1">
-                <div className="p-3.5 bg-[#1a120e] border border-[#2c1d15] rounded-xl text-xs text-[#a69284] font-mono leading-relaxed">
+                <div className="p-3.5 bg-card border border-card-hover rounded-xl text-xs text-muted font-mono leading-relaxed">
                   Офлайн-режим (пиратка): доступ к локальной игре и серверам без проверки лицензии Mojang.
                 </div>
 
                 <div className="flex flex-col gap-2">
-                  <label className="text-xs font-mono font-bold uppercase text-[#c9b7a9]">
+                  <label className="text-xs font-mono font-bold uppercase text-muted">
                     Никнейм игрока
                   </label>
                   <input
@@ -430,14 +430,14 @@ export default function AccountsModal({ onClose, onOpenWardrobe, onAccountSelect
                     }}
                     placeholder="Например: Notch"
                     autoFocus
-                    className="w-full bg-[#0f0a07] border border-[#332217] focus:border-[#f55e1d] rounded-xl px-4 py-2.5 text-white font-mono text-sm outline-none transition-colors"
+                    className="w-full bg-background border border-border focus:border-primary rounded-xl px-4 py-2.5 text-white font-mono text-sm outline-none transition-colors"
                   />
                 </div>
 
                 <button
                   onClick={handleAddOffline}
                   disabled={isAdding || !newUsername.trim()}
-                  className="mt-2 w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#f55e1d] to-[#ff7537] hover:from-[#ff6f2e] hover:to-[#ff854d] text-white font-bold text-xs font-mono uppercase tracking-wider shadow-[0_4px_16px_rgba(245,94,29,0.35)] transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                  className="mt-2 w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-primary to-primary-hover hover:from-primary-hover hover:to-primary-hover text-white font-bold text-xs font-mono uppercase tracking-wider shadow-[0_4px_16px_rgb(var(--color-primary-rgb)_/_0.35)] transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   {isAdding ? <Loader2 size={16} className="animate-spin" /> : <UserPlus size={16} />}
                   <span>{isAdding ? "Добавление..." : "Создать профиль"}</span>
@@ -456,7 +456,7 @@ export default function AccountsModal({ onClose, onOpenWardrobe, onAccountSelect
                   <div className="flex flex-col items-center justify-center py-8 text-center gap-3">
                     <div className="w-12 h-12 border-3 border-[#a855f7]/20 border-t-[#a855f7] rounded-full animate-spin shadow-[0_0_20px_rgba(168,85,247,0.3)]" />
                     <span className="font-bold text-white text-sm">Ожидание входа в браузере...</span>
-                    <span className="text-xs text-[#8c7769] font-mono">Подтвердите доступ на сайте account.ely.by</span>
+                    <span className="text-xs text-muted font-mono">Подтвердите доступ на сайте account.ely.by</span>
                     <button
                       onClick={() => setIsAdding(false)}
                       className="mt-2 px-4 py-1.5 rounded-lg bg-[#221626] border border-[#3a2542] text-xs font-mono text-[#c4b5d4] hover:text-white"
@@ -487,7 +487,7 @@ export default function AccountsModal({ onClose, onOpenWardrobe, onAccountSelect
                   <div className="flex flex-col items-center justify-center py-4 text-center gap-3">
                     {deviceCode ? (
                       <>
-                        <span className="text-xs text-[#8c7769] font-mono">
+                        <span className="text-xs text-muted font-mono">
                           1. Перейдите по ссылке:
                         </span>
                         <button
@@ -498,7 +498,7 @@ export default function AccountsModal({ onClose, onOpenWardrobe, onAccountSelect
                           <ExternalLink size={12} />
                         </button>
 
-                        <span className="text-xs text-[#8c7769] font-mono mt-1">
+                        <span className="text-xs text-muted font-mono mt-1">
                           2. Введите код:
                         </span>
                         <button
@@ -510,7 +510,7 @@ export default function AccountsModal({ onClose, onOpenWardrobe, onAccountSelect
                           <Copy size={14} className={copied ? "text-[#4ade80]" : "text-[#00a4ef]"} />
                         </button>
 
-                        <div className="flex items-center gap-2 mt-2 text-xs font-mono text-[#8c7769]">
+                        <div className="flex items-center gap-2 mt-2 text-xs font-mono text-muted">
                           <Loader2 size={13} className="animate-spin text-[#00a4ef]" />
                           <span>Ожидание подтверждения...</span>
                         </div>
@@ -518,7 +518,7 @@ export default function AccountsModal({ onClose, onOpenWardrobe, onAccountSelect
                     ) : (
                       <div className="flex flex-col items-center gap-2 py-6">
                         <Loader2 size={24} className="animate-spin text-[#00a4ef]" />
-                        <span className="text-xs font-mono text-[#8c7769]">Получение кода от Microsoft...</span>
+                        <span className="text-xs font-mono text-muted">Получение кода от Microsoft...</span>
                       </div>
                     )}
 

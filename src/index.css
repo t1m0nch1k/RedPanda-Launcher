@@ -11,6 +11,39 @@
   --color-text: #f5ece5;
   --color-primary: #F55E1D;
   --color-primary-hover: #FF7537;
+  --color-primary-rgb: 245 94 29;
+  --color-primary-hover-rgb: 255 117 55;
+  --color-primary-strong: color-mix(in srgb, var(--color-primary) 80%, black);
+}
+
+:root[data-accent-override]:not([data-theme="custom"]) {
+  --color-bg: color-mix(in srgb, var(--color-primary) 6%, #101011);
+  --color-card: color-mix(in srgb, var(--color-primary) 10%, #171719);
+  --color-card-hover: color-mix(in srgb, var(--color-primary) 15%, #1e1e22);
+  --color-border: color-mix(in srgb, var(--color-primary) 23%, #27272a);
+  --color-muted: color-mix(in srgb, var(--color-primary) 17%, #a5a5ad);
+  --color-text: color-mix(in srgb, var(--color-primary) 7%, #f6f6f8);
+  --rp-bg: var(--color-bg);
+  --rp-panel: var(--color-card);
+  --rp-panel-card: var(--color-card);
+  --rp-panel-hover: var(--color-card-hover);
+  --rp-border: var(--color-border);
+  --rp-border-highlight: color-mix(in srgb, var(--color-primary) 44%, var(--color-border));
+  --rp-text-main: var(--color-text);
+  --rp-text-muted: var(--color-muted);
+}
+
+:root[data-accent-override][data-theme="light"] {
+  --color-bg: color-mix(in srgb, var(--color-primary) 6%, #f4f6fa);
+  --color-card: color-mix(in srgb, var(--color-primary) 3%, white);
+  --color-card-hover: color-mix(in srgb, var(--color-primary) 12%, #e8edf5);
+  --color-border: color-mix(in srgb, var(--color-primary) 23%, #d0d7e4);
+  --color-muted: color-mix(in srgb, var(--color-primary) 18%, #394150);
+  --color-text: #131722;
+}
+
+:root[data-accent-override][data-theme="midnight"] {
+  --color-bg: #000;
 }
 
 [data-theme="light"], .light {
@@ -94,31 +127,31 @@
 
   .brutalist-button {
     border: 1.5px solid var(--color-border);
-    background-color: #241c17;
+    background-color: var(--color-card);
     color: var(--color-text);
     border-radius: 4px;
     transition: all 0.15s ease;
     font-weight: 700;
   }
   .brutalist-button:hover {
-    background-color: #33261f;
-    border-color: #523b2e;
+    background-color: var(--color-border);
+    border-color: var(--rp-border-highlight);
     color: #ffffff;
   }
   
   .brutalist-button-primary {
-    border: 1px solid #ff7537;
-    background: linear-gradient(135deg, #f55e1d 0%, #d94b0e 100%);
+    border: 1px solid var(--color-primary-hover);
+    background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-strong) 100%);
     color: #ffffff;
     border-radius: 4px;
     transition: all 0.15s ease;
     font-weight: 700;
-    box-shadow: 0 4px 14px rgba(245, 94, 29, 0.35);
+    box-shadow: 0 4px 14px rgb(var(--color-primary-rgb) / 0.35);
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
   }
   .brutalist-button-primary:hover {
-    background: linear-gradient(135deg, #ff7537 0%, #e55314 100%);
-    box-shadow: 0 6px 20px rgba(245, 94, 29, 0.5);
+    background: linear-gradient(135deg, var(--color-primary-hover) 0%, var(--color-primary-strong) 100%);
+    box-shadow: 0 6px 20px rgb(var(--color-primary-rgb) / 0.5);
   }
 }
 
@@ -129,15 +162,15 @@
 }
 ::-webkit-scrollbar-track {
   background: #14110f;
-  border-left: 1px solid #2a1f19;
+  border-left: 1px solid var(--color-card-hover);
 }
 ::-webkit-scrollbar-thumb {
-  background: #382921;
+  background: var(--color-border);
   border: 2px solid #14110f;
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #523b2e;
+  background: var(--rp-border-highlight);
 }
 
 .custom-scrollbar::-webkit-scrollbar {
@@ -148,10 +181,10 @@
   background: transparent;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: #382921;
+  background: var(--color-border);
   border-radius: 4px;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: #523b2e;
+  background: var(--rp-border-highlight);
 }
 

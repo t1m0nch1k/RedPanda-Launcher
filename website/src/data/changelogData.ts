@@ -16,19 +16,36 @@ export interface LauncherRelease {
   changes: ReleaseChange[];
 }
 
-const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? "0.3.7";
-const LATEST_RELEASE_TAG = "v0.3.7";
-const RELEASE_VERSION = "0.3.7";
+const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? "0.3.8";
+const LATEST_RELEASE_TAG = `v${APP_VERSION}`;
+const RELEASE_VERSION = APP_VERSION;
 
 export const LAUNCHER_RELEASES: LauncherRelease[] = [
   {
     version: `v${APP_VERSION}`,
+    date: "15 декабря 2026",
+    title: "Сохранения, импорт сборок и запуск игры",
+    tagline: "Восстанавливайте миры рядом с текущими сохранениями и переносите сборки одним архивом.",
+    downloadUrl: `https://github.com/t1m0nch1k/RedPanda-Launcher/releases/download/${LATEST_RELEASE_TAG}/RedPanda_Setup_${RELEASE_VERSION}.exe`,
+    fileSize: "42,6 МБ",
+    isLatest: true,
+    highlights: [
+      "При восстановлении мира лаунчер сохраняет текущую папку и создаёт новую.",
+      "Импорт распознаёт архивы Modrinth, CurseForge и Prism по содержимому."
+    ],
+    changes: [
+      { type: "fix", title: "Резервные копии", description: "Пустая папка сохранений больше не вытесняет архивы с мирами." },
+      { type: "fix", title: "Запуск", description: "Лаунчер проверяет выбранную Java и итоговые ограничения памяти до запуска игры." }
+    ]
+  },
+  {
+    version: "v0.3.7",
     date: "21 ноября 2026",
     title: "Надёжный запуск версий, кэширование и зеркала BMCLAPI",
     tagline: "Устранение сетевых ошибок запуска (Query error / piston-meta): интеграция зеркал BMCLAPI для манифестов Mojang и Fabric, локальное дисковое кэширование метаданных для офлайн-запуска и увеличенные сетевые тайм-ауты.",
-    downloadUrl: `https://github.com/t1m0nch1k/RedPanda-Launcher/releases/download/${LATEST_RELEASE_TAG}/RedPanda_Setup_${RELEASE_VERSION}.exe`,
+    downloadUrl: "https://github.com/t1m0nch1k/RedPanda-Launcher/releases/download/v0.3.7/RedPanda_Setup_0.3.7.exe",
     fileSize: "Windows 10/11 x64",
-    isLatest: true,
+    isLatest: false,
     highlights: [
       "Зеркала BMCLAPI: автоматический переход на зеркала при сбоях или блокировках официальных серверов Mojang и Fabric (piston-meta, launchermeta, meta.fabricmc.net)",
       "Локальное кэширование: метаданные версий сохраняются на диск — запуск уже установленных сборок работает даже без интернета",
@@ -111,7 +128,7 @@ export const LAUNCHER_RELEASES: LauncherRelease[] = [
     date: "26 сентября 2026",
     title: "Smart Crash Diagnostics & Live Server Browser",
     tagline: "Интеллектуальная расшифровка крашей с готовыми решениями, встроенный мониторинг серверов с живым пингом и онлайном, экспорт модпаков в .mrpack и таймер Discord RPC",
-    downloadUrl: `https://github.com/t1m0nch1k/RedPanda-Launcher/releases/download/${LATEST_RELEASE_TAG}/RedPanda_Setup_${RELEASE_VERSION}.exe`,
+    downloadUrl: "",
     fileSize: "См. опубликованные assets",
     isLatest: false,
     highlights: [
@@ -149,7 +166,7 @@ export const LAUNCHER_RELEASES: LauncherRelease[] = [
     date: "6 сентября 2026",
     title: "Smart Modpack Builder & Modern MC Engine",
     tagline: "Интеллектуальный конструктор сборок под ключ, поддержка новейших версий 26.x и снапшотов, кастомизация палитры и исправление CurseForge API",
-    downloadUrl: `https://github.com/t1m0nch1k/RedPanda-Launcher/releases/download/${LATEST_RELEASE_TAG}/RedPanda_Setup_${RELEASE_VERSION}.exe`,
+    downloadUrl: "https://github.com/t1m0nch1k/RedPanda-Launcher/releases/download/v0.3.1/RedPanda_Setup_0.3.1.exe",
     fileSize: "См. опубликованные assets",
     isLatest: false,
     highlights: [

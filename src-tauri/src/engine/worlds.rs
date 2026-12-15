@@ -361,9 +361,7 @@ pub fn backup_single_world(
     instance_id: &str,
     world_folder: &str,
 ) -> Result<PathBuf, String> {
-    if crate::runstate::is_instance_running(app, instance_id) {
-        return Err(crate::runstate::BUSY_INSTANCE_MESSAGE.to_string());
-    }
+    let _reservation = crate::runstate::reserve_launch(app, instance_id)?;
 
     let instance = crate::security::instance_dir(instance_id)?;
     let world_dir = crate::security::safe_join(&instance.join("saves"), world_folder)?;
@@ -423,7 +421,11 @@ fn add_world_dir_to_zip(
     zip: &mut ZipWriter<File>,
     options: SimpleFileOptions,
 ) -> Result<(), String> {
-    for entry in fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() {
+    for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        if entry.file_type().map_err(|e| e.to_string())?.is_symlink() {
+            return Err("Ссылка в папке мира".into());
+        }
         let path = entry.path();
         let relative = path
             .strip_prefix(root)
@@ -459,9 +461,7 @@ pub fn import_world_from_zip(
     instance_id: &str,
     zip_path: &Path,
 ) -> Result<String, String> {
-    if crate::runstate::is_instance_running(app, instance_id) {
-        return Err(crate::runstate::BUSY_INSTANCE_MESSAGE.to_string());
-    }
+    let _reservation = crate::runstate::reserve_launch(app, instance_id)?;
 
     let instance = crate::security::instance_dir(instance_id)?;
     let saves_dir = instance.join("saves");
@@ -470,76 +470,43 @@ pub fn import_world_from_zip(
     let file = File::open(zip_path).map_err(|e| format!("Не удалось открыть архив: {e}"))?;
     let mut archive = ZipArchive::new(file).map_err(|e| format!("Некорректный ZIP архив: {e}"))?;
 
-    // Detect if zip has a root directory (e.g., "MyWorld/level.dat") or level.dat directly in root
-    let mut level_dat_prefix: Option<String> = None;
-    for i in 0..archive.len() {
-        let entry = archive.by_index(i).map_err(|e| e.to_string())?;
-        let name = entry.name().replace('\\', "/");
-        if name == "level.dat" {
-            level_dat_prefix = Some("".to_string());
-            break;
-        } else if name.ends_with("/level.dat") {
-            let parts: Vec<&str> = name.split('/').collect();
-            if parts.len() == 2 {
-                level_dat_prefix = Some(parts[0].to_string());
-                break;
-            }
+    crate::import::validate_archive(&mut archive)?;
+    let mut roots = std::collections::BTreeSet::new();
+    for index in 0..archive.len() {
+        let entry = archive.by_index(index).map_err(|e| e.to_string())?;
+        let path = entry.enclosed_name().ok_or("Некорректный путь в архиве")?;
+        if entry.is_file() && path.file_name().is_some_and(|name| name == "level.dat") {
+            roots.insert(path.parent().ok_or("Не найден каталог мира")?.to_path_buf());
         }
     }
-
-    let raw_folder_name = if let Some(ref p) = level_dat_prefix {
-        if !p.is_empty() {
-            p.clone()
-        } else {
-            zip_path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("Imported_World")
-                .to_string()
-        }
-    } else {
-        zip_path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("Imported_World")
-            .to_string()
-    };
-
-    // Make unique folder name
-    let mut target_folder = raw_folder_name.clone();
+    if roots.len() != 1 {
+        return Err("ZIP должен содержать ровно один мир с level.dat".into());
+    }
+    let root = roots.pop_first().ok_or("Мир не найден")?;
+    let raw_folder_name = root
+        .file_name()
+        .or_else(|| zip_path.file_stem())
+        .and_then(|name| name.to_str())
+        .unwrap_or("Imported_World");
+    let mut target_folder = raw_folder_name.to_string();
     let mut counter = 1;
     while saves_dir.join(&target_folder).exists() {
         target_folder = format!("{raw_folder_name} ({counter})");
         counter += 1;
     }
-
-    let dest_dir = saves_dir.join(&target_folder);
-    fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
-
-    let prefix_to_strip = level_dat_prefix.filter(|p| !p.is_empty());
+    let destination = crate::security::safe_join(&saves_dir, &target_folder)?;
+    let staging = tempfile::tempdir_in(&instance).map_err(|e| e.to_string())?;
 
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
-        let clean_name = match entry.enclosed_name() {
-            Some(p) => p.to_string_lossy().replace('\\', "/"),
-            None => continue, // ignore unsafe paths
+        let path = entry.enclosed_name().ok_or("Некорректный путь в архиве")?;
+        let Ok(relative) = path.strip_prefix(&root) else {
+            continue;
         };
-
-        let relative_path = if let Some(ref prefix) = prefix_to_strip {
-            if let Some(stripped) = clean_name.strip_prefix(prefix) {
-                stripped.trim_start_matches('/').to_string()
-            } else {
-                continue;
-            }
-        } else {
-            clean_name
-        };
-
-        if relative_path.is_empty() {
+        if relative.as_os_str().is_empty() {
             continue;
         }
-
-        let out_path = crate::security::safe_join(&dest_dir, &relative_path)?;
+        let out_path = crate::security::safe_join(staging.path(), &relative.to_string_lossy())?;
 
         if entry.is_dir() {
             fs::create_dir_all(&out_path).map_err(|e| e.to_string())?;
@@ -552,6 +519,8 @@ pub fn import_world_from_zip(
         }
     }
 
+    parse_level_dat(&staging.path().join("level.dat"))?;
+    fs::rename(staging.path(), destination).map_err(|e| e.to_string())?;
     Ok(target_folder)
 }
 
@@ -561,9 +530,7 @@ pub fn duplicate_world(
     world_folder: &str,
     new_name: &str,
 ) -> Result<String, String> {
-    if crate::runstate::is_instance_running(app, instance_id) {
-        return Err(crate::runstate::BUSY_INSTANCE_MESSAGE.to_string());
-    }
+    let _reservation = crate::runstate::reserve_launch(app, instance_id)?;
 
     let instance = crate::security::instance_dir(instance_id)?;
     let saves_dir = instance.join("saves");
@@ -586,15 +553,21 @@ pub fn duplicate_world(
         counter += 1;
     }
 
-    let dest_dir = saves_dir.join(&dest_folder);
-    copy_dir_recursive(&src_dir, &dest_dir)?;
+    let dest_dir = crate::security::safe_join(&saves_dir, &dest_folder)?;
+    let staging = tempfile::tempdir_in(&instance).map_err(|e| e.to_string())?;
+    copy_dir_recursive(&src_dir, staging.path())?;
+    fs::rename(staging.path(), dest_dir).map_err(|e| e.to_string())?;
 
     Ok(dest_folder)
 }
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     fs::create_dir_all(dst).map_err(|e| e.to_string())?;
-    for entry in fs::read_dir(src).map_err(|e| e.to_string())?.flatten() {
+    for entry in fs::read_dir(src).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        if entry.file_type().map_err(|e| e.to_string())?.is_symlink() {
+            return Err("Нельзя копировать символические ссылки в мире".into());
+        }
         let path = entry.path();
         let target = dst.join(entry.file_name());
         if path.is_dir() {
@@ -604,16 +577,14 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
             if path.file_name().and_then(|n| n.to_str()) == Some("session.lock") {
                 continue;
             }
-            let _ = fs::copy(&path, &target);
+            fs::copy(&path, &target).map_err(|e| e.to_string())?;
         }
     }
     Ok(())
 }
 
 pub fn delete_world(app: &AppHandle, instance_id: &str, world_folder: &str) -> Result<(), String> {
-    if crate::runstate::is_instance_running(app, instance_id) {
-        return Err(crate::runstate::BUSY_INSTANCE_MESSAGE.to_string());
-    }
+    let _reservation = crate::runstate::reserve_launch(app, instance_id)?;
 
     let instance = crate::security::instance_dir(instance_id)?;
     let world_dir = crate::security::safe_join(&instance.join("saves"), world_folder)?;
@@ -626,7 +597,7 @@ pub fn delete_world(app: &AppHandle, instance_id: &str, world_folder: &str) -> R
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -649,17 +620,17 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_real_world_if_present() {
-        let path = std::path::PathBuf::from(
-            r"C:\Users\artem\AppData\Roaming\RedPandaLauncher\fd\saves\Новый мир\level.dat",
-        );
-        if path.exists() {
-            let meta = parse_level_dat(&path).expect("Failed to parse real level.dat");
-            assert!(meta.level_name.is_some());
-        }
+    fn copy_fails_when_a_source_file_cannot_be_read() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("source");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("level.dat"), build_synthetic_level_dat()).unwrap();
+        let destination = temp.path().join("destination");
+        std::fs::create_dir_all(destination.join("level.dat")).unwrap();
+        assert!(copy_dir_recursive(&source, &destination).is_err());
     }
 
-    fn build_synthetic_level_dat() -> Vec<u8> {
+    pub(crate) fn build_synthetic_level_dat() -> Vec<u8> {
         // level.dat = gzipped NBT: root TAG_Compound (empty name) -> "Data" compound.
         let data = [
             // root TAG_Compound, пустое имя

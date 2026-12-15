@@ -86,11 +86,7 @@ pub trait Launch {
 // builder methods exist and which API clients compile in.
 impl<T> Launch for T
 where
-    T: VersionInfo<LoaderType = Loader>
-        + LoaderExtensions
-        + Arguments
-        + Installer
-        + WithMods,
+    T: VersionInfo<LoaderType = Loader> + LoaderExtensions + Arguments + Installer + WithMods,
 {
     fn launch<'a>(
         &'a mut self,
@@ -106,6 +102,7 @@ pub(crate) async fn execute_launch<T>(
     version: &mut T,
     profile: &UserProfile,
     java_distribution: JavaDistribution,
+    java_executable: Option<&std::path::Path>,
     jvm_overrides: &std::collections::HashMap<String, String>,
     jvm_removals: &std::collections::HashSet<String>,
     arg_overrides: &std::collections::HashMap<String, String>,
@@ -114,11 +111,7 @@ pub(crate) async fn execute_launch<T>(
     #[cfg(feature = "events")] event_bus: Option<&EventBus>,
 ) -> InstallerResult<()>
 where
-    T: VersionInfo<LoaderType = Loader>
-        + LoaderExtensions
-        + Arguments
-        + Installer
-        + WithMods,
+    T: VersionInfo<LoaderType = Loader> + LoaderExtensions + Arguments + Installer + WithMods,
 {
     // 1. Fetch the loader metadata
     let metadata = prepare_metadata(
@@ -131,14 +124,45 @@ where
     let version_data = extract_version(&metadata)?;
 
     // 2. Make sure Java is installed
-    let java_path = ensure_java_installed(
-        version,
-        version_data,
-        &java_distribution,
-        #[cfg(feature = "events")]
-        event_bus,
-    )
-    .await?;
+    let java_path = if let Some(executable) = java_executable {
+        let release = executable
+            .parent()
+            .and_then(std::path::Path::parent)
+            .map(|root| root.join("release"))
+            .ok_or(InstallerError::InvalidMetadata)?;
+        let contents = std::fs::read_to_string(&release).map_err(|error| {
+            InstallerError::DownloadFailed(format!(
+                "Не удалось определить версию выбранной Java: {error}"
+            ))
+        })?;
+        let major = contents
+            .lines()
+            .find_map(|line| line.strip_prefix("JAVA_VERSION="))
+            .and_then(|version| {
+                version
+                    .trim_matches('"')
+                    .trim_start_matches("1.")
+                    .split(['.', '-', '+', '_'])
+                    .next()
+            })
+            .and_then(|major| major.parse::<u8>().ok());
+        let required = version_data.java_version.major_version;
+        if major != Some(required) {
+            return Err(InstallerError::DownloadFailed(format!(
+                "Выбранная Java ({major:?}) несовместима с этой сборкой. Требуется Java {required}"
+            )));
+        }
+        executable.to_path_buf()
+    } else {
+        ensure_java_installed(
+            version,
+            version_data,
+            &java_distribution,
+            #[cfg(feature = "events")]
+            event_bus,
+        )
+        .await?
+    };
 
     // Reconcile arg_overrides[KEY_GAME_DIRECTORY] back onto the
     // builder so install + args read the same value via

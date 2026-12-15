@@ -62,51 +62,6 @@ fn read_instances_unlocked(app: &AppHandle) -> Result<Vec<Instance>, String> {
     }
 
     let mut instances: Vec<Instance> = crate::storage::read_json_with_backup(&path)?;
-    let mut needs_save = false;
-    for instance in &mut instances {
-        // Auto-heal missing or blank loader_version
-        if instance.loader_type != "Vanilla" && instance.loader_version.trim().is_empty() {
-            instance.loader_version = match instance.loader_type.as_str() {
-                "Fabric" => "0.16.10".to_string(),
-                "Quilt" => "0.27.1".to_string(),
-                "NeoForge" => {
-                    if instance.game_version.starts_with("1.21") {
-                        "21.1.72".to_string()
-                    } else if instance.game_version.starts_with("1.20.6") {
-                        "20.6.119".to_string()
-                    } else {
-                        "20.4.80".to_string()
-                    }
-                }
-                "Forge" => {
-                    if instance.game_version == "1.16.5" {
-                        "36.2.39".to_string()
-                    } else if instance.game_version == "1.12.2" {
-                        "14.23.5.2860".to_string()
-                    } else if instance.game_version == "1.18.2" {
-                        "40.2.14".to_string()
-                    } else if instance.game_version == "1.19.2" {
-                        "43.3.0".to_string()
-                    } else if instance.game_version == "1.20.1" {
-                        "47.3.0".to_string()
-                    } else {
-                        "".to_string()
-                    }
-                }
-                _ => "".to_string(),
-            };
-            if !instance.loader_version.is_empty() {
-                needs_save = true;
-            }
-        }
-    }
-
-    if needs_save {
-        if let Ok(new_data) = serde_json::to_string_pretty(&instances) {
-            crate::storage::atomic_write(&path, new_data.as_bytes())?;
-        }
-    }
-
     // Sort instances
     if let Ok(settings) = crate::settings::get_settings(app.clone()) {
         if settings.instances_sort_mode == "name" {
@@ -409,10 +364,21 @@ pub async fn add_instance(
     loader_type: String,
     loader_version: String,
 ) -> Result<Instance, String> {
+    publish_instance(&app, name, game_version, loader_type, loader_version, None)
+}
+
+pub(crate) fn publish_instance(
+    app: &AppHandle,
+    name: String,
+    game_version: String,
+    loader_type: String,
+    loader_version: String,
+    staging: Option<&std::path::Path>,
+) -> Result<Instance, String> {
     let _guard = INSTANCES_MUTEX
         .lock()
         .map_err(|_| "Failed to lock instances mutex".to_string())?;
-    let mut instances = read_instances_unlocked(&app)?;
+    let mut instances = read_instances_unlocked(app)?;
 
     let instances_dir = crate::security::launcher_data_dir()?;
     let reserved_ids = instances
@@ -441,9 +407,22 @@ pub async fn add_instance(
 
     instances.push(new_instance.clone());
 
-    let path = get_instances_file(&app)?;
+    let path = get_instances_file(app)?;
     let data = serde_json::to_string_pretty(&instances).map_err(|e| e.to_string())?;
-    crate::storage::atomic_write(&path, data.as_bytes())?;
+    if let Some(staging) = staging {
+        let destination = crate::security::instance_dir(&new_instance.id)?;
+        fs::rename(staging, &destination).map_err(|error| error.to_string())?;
+        if let Err(error) = crate::storage::atomic_write(&path, data.as_bytes()) {
+            if let Err(rollback) = fs::rename(&destination, staging) {
+                return Err(format!(
+                    "{error}. Не удалось убрать каталог импорта: {rollback}"
+                ));
+            }
+            return Err(error);
+        }
+    } else {
+        crate::storage::atomic_write(&path, data.as_bytes())?;
+    }
 
     Ok(new_instance)
 }
@@ -451,9 +430,7 @@ pub async fn add_instance(
 #[tauri::command]
 pub async fn remove_instance(app: AppHandle, id: String) -> Result<(), String> {
     crate::security::validate_instance_id(&id)?;
-    if crate::runstate::is_instance_running(&app, &id) {
-        return Err(crate::runstate::BUSY_INSTANCE_MESSAGE.to_string());
-    }
+    let _reservation = crate::runstate::reserve_launch(&app, &id)?;
     let _guard = INSTANCES_MUTEX
         .lock()
         .map_err(|_| "Failed to lock instances mutex".to_string())?;
@@ -551,6 +528,7 @@ fn copy_user_file_no_overwrite(source: &Path, destination: &Path) -> Result<(), 
 
 #[tauri::command]
 pub async fn clone_instance(app: AppHandle, id: String) -> Result<Instance, String> {
+    let _reservation = crate::runstate::reserve_launch(&app, &id)?;
     crate::security::validate_instance_id(&id)?;
     let _guard = INSTANCES_MUTEX
         .lock()
@@ -577,9 +555,10 @@ pub async fn clone_instance(app: AppHandle, id: String) -> Result<Instance, Stri
 
     let new_dir = crate::security::instance_dir(&new_id)?;
 
+    let staging = tempfile::tempdir_in(&instances_dir).map_err(|error| error.to_string())?;
     if old_dir.exists() {
-        copy_dir_all(&old_dir, &new_dir)
-            .map_err(|e| format!("Не удалось скопировать файлы: {}", e))?;
+        copy_dir_all(&old_dir, staging.path())
+            .map_err(|error| format!("Не удалось скопировать файлы: {error}"))?;
     }
 
     let new_instance = Instance {
@@ -596,7 +575,15 @@ pub async fn clone_instance(app: AppHandle, id: String) -> Result<Instance, Stri
 
     let path = get_instances_file(&app)?;
     let data = serde_json::to_string_pretty(&instances).map_err(|e| e.to_string())?;
-    crate::storage::atomic_write(&path, data.as_bytes())?;
+    fs::rename(staging.path(), &new_dir).map_err(|error| error.to_string())?;
+    if let Err(error) = crate::storage::atomic_write(&path, data.as_bytes()) {
+        if let Err(rollback) = fs::rename(&new_dir, staging.path()) {
+            return Err(format!(
+                "{error}. Не удалось убрать неполную копию: {rollback}"
+            ));
+        }
+        return Err(error);
+    }
 
     Ok(new_instance)
 }
@@ -1139,7 +1126,8 @@ pub async fn save_instance_settings(
     Ok(())
 }
 #[tauri::command]
-pub async fn install_mod_jar(_app: AppHandle, id: String, jar_path: String) -> Result<(), String> {
+pub async fn install_mod_jar(app: AppHandle, id: String, jar_path: String) -> Result<(), String> {
+    let _reservation = crate::runstate::reserve_launch(&app, &id)?;
     let mut path = crate::security::instance_dir(&id)?;
     path.push("mods");
 
@@ -1416,50 +1404,105 @@ fn mrpack_loader_dependency_key(loader_type: &str) -> Result<Option<&'static str
     }
 }
 
+fn exportable_path(path: &Path) -> bool {
+    let lower = path.to_string_lossy().replace('\\', "/").to_lowercase();
+    let root = lower.split('/').next().unwrap_or_default();
+    !matches!(
+        root,
+        "assets"
+            | "libraries"
+            | "natives"
+            | "logs"
+            | "crash-reports"
+            | "backups"
+            | ".cache"
+            | ".fabric"
+            | ".quilt"
+            | "saves"
+            | "screenshots"
+            | "servers.dat"
+            | "servers.dat_old"
+            | "usercache.json"
+            | "usernamecache.json"
+            | "launcher_accounts.json"
+            | "accounts.json"
+            | "realms_persistence.json"
+            | "options.txt"
+            | "downloads"
+            | "webcache"
+            | "versions"
+    ) && lower != "customskinloader/caches"
+        && !lower.starts_with("customskinloader/caches/")
+        && !lower.contains(".saves-before-")
+        && ![".lock", ".tmp", ".log", ".log.gz"]
+            .iter()
+            .any(|suffix| lower.ends_with(suffix))
+}
+
+#[test]
+fn export_skips_private_files_and_runtime_data() {
+    for name in [
+        "Saves/World/level.dat",
+        "screenshots/a.png",
+        "servers.dat",
+        "assets/objects/a",
+        "CustomSkinLoader/Caches/a",
+    ] {
+        assert!(!exportable_path(Path::new(name)));
+    }
+    for name in [
+        "mods/test.jar",
+        "config/saves/a.toml",
+        "resourcepacks/pack.zip",
+    ] {
+        assert!(exportable_path(Path::new(name)));
+    }
+}
+
 #[tauri::command]
 pub async fn export_instance(app: AppHandle, id: String, dest_path: String) -> Result<(), String> {
+    let _reservation = crate::runstate::reserve_launch(&app, &id)?;
     let inst_dir = crate::security::instance_dir(&id)?;
 
     if !inst_dir.exists() {
         return Err("Instance folder not found".into());
     }
 
-    let is_mrpack = dest_path.to_lowercase().ends_with(".mrpack");
-    let mut instance_name = "Exported Pack".to_string();
-    let mut game_version = "1.20.1".to_string();
-    let mut loader_type = "Fabric".to_string();
-    let mut loader_version = "0.14.21".to_string();
-
-    if is_mrpack {
-        // Load instance details
-        let path = get_instances_file(&app)?;
-        let instances: Vec<Instance> = crate::storage::read_json_with_backup(&path)?;
-        if let Some(inst) = instances.iter().find(|i| i.id == id) {
-            instance_name = inst.name.clone();
-            game_version = inst.game_version.clone();
-            loader_type = inst.loader_type.clone();
-            loader_version = inst.loader_version.clone();
-        }
+    let instance = get_instances(app)
+        .await?
+        .into_iter()
+        .find(|item| item.id == id)
+        .ok_or("Сборка не найдена")?;
+    let destination = std::path::Path::new(&dest_path);
+    let parent = destination
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    if parent
+        .canonicalize()
+        .map_err(|e| e.to_string())?
+        .starts_with(inst_dir.canonicalize().map_err(|e| e.to_string())?)
+    {
+        return Err("Сохраните архив за пределами экспортируемой сборки".into());
     }
-
-    let file = std::fs::File::create(&dest_path).map_err(|e| e.to_string())?;
-    let mut zip = zip::ZipWriter::new(file);
+    let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+    let mut zip = zip::ZipWriter::new(temporary.as_file_mut());
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
 
-    if is_mrpack {
+    {
         use std::io::Write;
 
         let mut deps = serde_json::Map::new();
         deps.insert(
             "minecraft".to_string(),
-            serde_json::Value::String(game_version),
+            serde_json::Value::String(instance.game_version),
         );
 
-        if let Some(loader_key) = mrpack_loader_dependency_key(&loader_type)? {
+        if let Some(loader_key) = mrpack_loader_dependency_key(&instance.loader_type)? {
             deps.insert(
                 loader_key.to_string(),
-                serde_json::Value::String(loader_version),
+                serde_json::Value::String(instance.loader_version),
             );
         }
 
@@ -1467,7 +1510,7 @@ pub async fn export_instance(app: AppHandle, id: String, dest_path: String) -> R
             "formatVersion": 1,
             "game": "minecraft",
             "versionId": "1.0.0",
-            "name": instance_name,
+            "name": instance.name,
             "dependencies": deps,
             "files": []
         });
@@ -1480,9 +1523,17 @@ pub async fn export_instance(app: AppHandle, id: String, dest_path: String) -> R
     }
 
     let walkdir = walkdir::WalkDir::new(&inst_dir);
-    let it = walkdir.into_iter().filter_map(|e| e.ok());
+    let it = walkdir.into_iter().filter_entry(|entry| {
+        entry.depth() == 0
+            || (!entry.path_is_symlink()
+                && entry
+                    .path()
+                    .strip_prefix(&inst_dir)
+                    .is_ok_and(exportable_path))
+    });
 
     for entry in it {
+        let entry = entry.map_err(|e| e.to_string())?;
         let path = entry.path();
         let Ok(name) = path.strip_prefix(&inst_dir) else {
             continue;
@@ -1493,35 +1544,7 @@ pub async fn export_instance(app: AppHandle, id: String, dest_path: String) -> R
             continue;
         }
 
-        // Clean up: exclude runtime logs, crash reports, backups, user caches, locks
-        let lower = rel_str.to_lowercase();
-        if lower.starts_with("logs/")
-            || lower == "logs"
-            || lower.starts_with("crash-reports/")
-            || lower == "crash-reports"
-            || lower.starts_with("backups/")
-            || lower == "backups"
-            || lower.starts_with(".cache/")
-            || lower == ".cache"
-            || lower.starts_with(".fabric/")
-            || lower == ".fabric"
-            || lower.starts_with(".quilt/")
-            || lower == ".quilt"
-            || lower.contains(".saves-before-")
-            || lower == "usercache.json"
-            || lower == "usernamecache.json"
-            || lower.ends_with(".lock")
-            || lower.ends_with(".tmp")
-            || lower.ends_with(".log")
-            || lower.ends_with(".log.gz")
-        {
-            continue;
-        }
-
-        let mut name_str = rel_str;
-        if is_mrpack {
-            name_str = format!("overrides/{}", name_str);
-        }
+        let name_str = format!("overrides/{rel_str}");
 
         if path.is_file() {
             zip.start_file(name_str, options)
@@ -1534,12 +1557,19 @@ pub async fn export_instance(app: AppHandle, id: String, dest_path: String) -> R
         }
     }
 
-    if is_mrpack {
+    {
         // Make sure overrides directory exists explicitly if it was empty
         let _ = zip.add_directory("overrides/", options);
     }
 
     zip.finish().map_err(|e| e.to_string())?;
+    {
+        let mut archive = zip::ZipArchive::new(temporary.reopen().map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        crate::import::validate_archive(&mut archive)?;
+    }
+    temporary.persist(destination).map_err(|e| e.to_string())?;
+
     Ok(())
 }
 

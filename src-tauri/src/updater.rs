@@ -47,8 +47,6 @@ struct GithubRelease {
 struct GithubAsset {
     pub name: String,
     pub browser_download_url: String,
-    #[serde(default)]
-    pub size: Option<u64>,
 }
 
 const CURRENT_VERSION: &str = env!("REDPANDA_VERSION");
@@ -67,28 +65,9 @@ pub async fn check_for_updates(app: tauri::AppHandle) -> Result<UpdateInfo, Stri
     // Respect offline mode and the per-launch update-check setting so the
     // launcher works without any DNS / network access.
     let settings = crate::settings::get_settings(app.clone()).unwrap_or_default();
-    if settings.offline_mode || !settings.check_updates_on_launch {
-        log::info!(
-            "Skipping update check (offline_mode={} or check_updates_on_launch={})",
-            settings.offline_mode,
-            settings.check_updates_on_launch
-        );
-        return Ok(UpdateInfo {
-            has_update: false,
-            current_version: CURRENT_VERSION.to_string(),
-            latest_version: CURRENT_VERSION.to_string(),
-            release_notes: "Проверка обновлений отключена в оффлайн-режиме.".to_string(),
-            download_url: String::new(),
-            html_url: "https://github.com/t1m0nch1k/RedPanda-Launcher/releases".to_string(),
-            sha256: None,
-            asset_name: None,
-            size: None,
-            signature: None,
-            key_id: None,
-            manifest_json: None,
-        });
+    if settings.offline_mode {
+        return Err("Проверка обновлений недоступна в офлайн-режиме".into());
     }
-
     log::info!("Checking for RedPanda Launcher updates on GitHub...");
 
     let client =
@@ -190,71 +169,15 @@ pub async fn check_for_updates(app: tauri::AppHandle) -> Result<UpdateInfo, Stri
     }
 
     let (download_url, checksum, asset_name, size, key_id, signature, manifest_json) =
-        if let Some(info) = signed_info {
-            info
-        } else {
-            // Find installer asset directly from release assets
-            let expected_exact_name = format!("RedPanda_Setup_{latest_tag}.exe");
-            let installer_asset = release
-                .assets
-                .iter()
-                .find(|asset| asset.name == expected_exact_name)
-                .or_else(|| {
-                    release.assets.iter().find(|asset| {
-                        asset.name.starts_with("RedPanda_Setup_") && asset.name.ends_with(".exe")
-                    })
-                })
-                .or_else(|| {
-                    release
-                        .assets
-                        .iter()
-                        .find(|asset| asset.name.ends_with(".exe") || asset.name.ends_with(".msi"))
-                });
-
-            if let Some(asset) = installer_asset {
-                let mut sha256_val = None;
-                let sha256_name = format!("{}.sha256", asset.name);
-                if let Some(sha_asset) = release.assets.iter().find(|a| a.name == sha256_name) {
-                    if let Ok(resp) = client.get(&sha_asset.browser_download_url).send().await {
-                        if resp.status().is_success() {
-                            if let Ok(text) = resp.text().await {
-                                if let Some(token) = text.split_whitespace().next() {
-                                    let token = token.trim();
-                                    if token.len() == 64
-                                        && token.chars().all(|c| c.is_ascii_hexdigit())
-                                    {
-                                        sha256_val = Some(token.to_lowercase());
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                (
-                    asset.browser_download_url.clone(),
-                    sha256_val,
-                    Some(asset.name.clone()),
-                    asset.size,
-                    None,
-                    None,
-                    None,
-                )
-            } else {
-                (String::new(), None, None, None, None, None, None)
-            }
-        };
-
-    let has_update = has_newer_version && !download_url.is_empty();
-    let release_notes = release
-        .body
-        .unwrap_or_else(|| "Описание отсутствует".to_string());
+        signed_info.unwrap_or_else(|| (String::new(), None, None, None, None, None, None));
 
     Ok(UpdateInfo {
-        has_update,
+        has_update: has_newer_version,
         current_version: CURRENT_VERSION.to_string(),
         latest_version: latest_tag,
-        release_notes,
+        release_notes: release
+            .body
+            .unwrap_or_else(|| "Описание отсутствует".into()),
         download_url,
         html_url: release.html_url,
         sha256: checksum,
@@ -299,22 +222,27 @@ pub async fn download_and_install_update(
     }
 
     // If signed manifest is provided and not test key, verify signature & values
-    if let (Some(ref manifest_str), Some(ref sig_str)) = (&expected_manifest, &expected_signature) {
-        if !sig_str.trim().is_empty() && !automatic_updates_disabled() {
-            verify_manifest_signature(manifest_str.as_bytes(), sig_str)?;
-            let manifest: UpdateManifest = serde_json::from_str(manifest_str)
-                .map_err(|e| format!("Некорректный подписанный manifest обновления: {e}"))?;
-
-            if !is_version_newer(manifest.version.trim_start_matches('v'), CURRENT_VERSION) {
-                return Err(format!(
-                    "Отказ от обновления: подписанный manifest описывает версию {}, которая не новее текущей {} (защита от даунгрейда).",
-                    manifest.version, CURRENT_VERSION
-                ));
-            }
-            if manifest.download_url != download_url {
-                return Err("Параметры обновления не совпадают с подписанным manifest".to_string());
-            }
-        }
+    if automatic_updates_disabled() {
+        return Err("Установка из приложения недоступна без настроенного ключа обновлений".into());
+    }
+    let manifest_str = expected_manifest
+        .as_deref()
+        .ok_or("Нет подписанного манифеста")?;
+    let signature = expected_signature
+        .as_deref()
+        .ok_or("Нет подписи манифеста")?;
+    verify_manifest_signature(manifest_str.as_bytes(), signature)?;
+    let manifest: UpdateManifest = serde_json::from_str(manifest_str).map_err(|e| e.to_string())?;
+    if !is_version_newer(manifest.version.trim_start_matches('v'), CURRENT_VERSION)
+        || manifest.download_url != download_url
+        || expected_sha256.as_deref() != Some(manifest.sha256.as_str())
+        || expected_asset_name.as_deref() != Some(manifest.asset_name.as_str())
+        || expected_size != Some(manifest.size)
+        || manifest.size == 0
+        || manifest.sha256.len() != 64
+        || !manifest.sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err("Параметры обновления не совпадают с подписанным манифестом".into());
     }
 
     // Downgrade protection & version check from asset name or url

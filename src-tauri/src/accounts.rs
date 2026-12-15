@@ -1,3 +1,4 @@
+pub(crate) const MICROSOFT_CLIENT_ID: &str = "00000000402b5328";
 #[cfg(not(windows))]
 use aes_gcm::aead::{rand_core::RngCore, OsRng};
 use aes_gcm::{
@@ -25,6 +26,8 @@ pub struct Account {
     pub account_type: String, // "Offline", "Microsoft", "ElyBy"
     pub is_active: bool,
     pub uuid: Option<String>,
+    #[serde(default)]
+    pub xuid: Option<String>,
     pub access_token: Option<String>,
     #[serde(default)]
     pub refresh_token: Option<String>,
@@ -487,6 +490,7 @@ pub fn add_offline_account(app: AppHandle, username: String) -> Result<Account, 
             access_token: None,
             refresh_token: None,
             expires_at: None,
+            xuid: None,
             needs_relogin: false,
         };
 
@@ -610,6 +614,7 @@ pub async fn add_elyby_account(
             access_token: Some(auth_data.accessToken),
             refresh_token: None,
             expires_at: None,
+            xuid: None,
             needs_relogin: false,
         };
 
@@ -635,7 +640,7 @@ pub struct DeviceCodeInfo {
 
 #[tauri::command]
 pub async fn microsoft_device_code() -> Result<DeviceCodeInfo, String> {
-    let client_id = "00000000402b5328";
+    let client_id = MICROSOFT_CLIENT_ID;
 
     let client = crate::downloads::trusted_download_client("RedPandaLauncher/accounts")?;
     let res = client
@@ -730,7 +735,10 @@ async fn authenticate_xbox_live(
     Ok((xbl_token, uhs))
 }
 
-async fn authenticate_xsts(client: &reqwest::Client, xbl_token: &str) -> Result<String, String> {
+async fn authenticate_xsts(
+    client: &reqwest::Client,
+    xbl_token: &str,
+) -> Result<(String, Option<String>), String> {
     let xsts_req = serde_json::json!({
         "Properties": {
             "SandboxId": "RETAIL",
@@ -761,7 +769,10 @@ async fn authenticate_xsts(client: &reqwest::Client, xbl_token: &str) -> Result<
         .as_str()
         .ok_or("No XSTS token")?
         .to_string();
-    Ok(xsts_token)
+    let xuid = xsts_data["DisplayClaims"]["xui"][0]["xid"]
+        .as_str()
+        .map(str::to_owned);
+    Ok((xsts_token, xuid))
 }
 
 async fn authenticate_minecraft(
@@ -838,7 +849,7 @@ pub async fn poll_microsoft_device_code(
     app: AppHandle,
     device_code: String,
 ) -> Result<Account, String> {
-    let client_id = "00000000402b5328";
+    let client_id = MICROSOFT_CLIENT_ID;
     let client = crate::downloads::trusted_download_client("RedPandaLauncher/accounts")?;
 
     let token_res = client
@@ -891,7 +902,7 @@ pub async fn poll_microsoft_device_code(
     let refresh_token = token_data["refresh_token"].as_str().map(|s| s.to_string());
 
     let (xbl_token, uhs) = authenticate_xbox_live(&client, ms_access_token).await?;
-    let xsts_token = authenticate_xsts(&client, &xbl_token).await?;
+    let (xsts_token, xuid) = authenticate_xsts(&client, &xbl_token).await?;
     let (mc_access_token, expires_in) = authenticate_minecraft(&client, &uhs, &xsts_token).await?;
     let profile = get_minecraft_profile(&client, &mc_access_token).await?;
     let expires_at = chrono::Utc::now().timestamp() + expires_in;
@@ -911,6 +922,7 @@ pub async fn poll_microsoft_device_code(
             access_token: Some(mc_access_token),
             refresh_token: refresh_token.clone(),
             expires_at: Some(expires_at),
+            xuid,
             needs_relogin: false,
         };
 
@@ -1033,6 +1045,7 @@ pub async fn add_elyby_account_oauth(app: AppHandle) -> Result<Account, String> 
             access_token: Some(access_token.to_string()),
             refresh_token: refresh_token.clone(),
             expires_at: Some(expires_at),
+            xuid: None,
             needs_relogin: false,
         };
 
@@ -1048,7 +1061,7 @@ pub async fn add_elyby_account_oauth(app: AppHandle) -> Result<Account, String> 
 
 #[tauri::command]
 pub async fn add_microsoft_account_oauth(app: AppHandle) -> Result<Account, String> {
-    let client_id = "00000000402b5328";
+    let client_id = MICROSOFT_CLIENT_ID;
     let auth_url_template = format!(
         "https://login.live.com/oauth20_authorize.srf?client_id={}&response_type=code&scope=service::user.auth.xboxlive.com::MBI_SSL&state={{STATE}}&code_challenge={{CODE_CHALLENGE}}&code_challenge_method=S256&redirect_uri={{REDIRECT_URI}}",
         client_id
@@ -1088,7 +1101,7 @@ pub async fn add_microsoft_account_oauth(app: AppHandle) -> Result<Account, Stri
     let refresh_token = token_data["refresh_token"].as_str().map(|s| s.to_string());
 
     let (xbl_token, uhs) = authenticate_xbox_live(&client, ms_access_token).await?;
-    let xsts_token = authenticate_xsts(&client, &xbl_token).await?;
+    let (xsts_token, xuid) = authenticate_xsts(&client, &xbl_token).await?;
     let (mc_access_token, expires_in) = authenticate_minecraft(&client, &uhs, &xsts_token).await?;
     let profile = get_minecraft_profile(&client, &mc_access_token).await?;
     let expires_at = chrono::Utc::now().timestamp() + expires_in;
@@ -1108,6 +1121,7 @@ pub async fn add_microsoft_account_oauth(app: AppHandle) -> Result<Account, Stri
             access_token: Some(mc_access_token),
             refresh_token: refresh_token.clone(),
             expires_at: Some(expires_at),
+            xuid,
             needs_relogin: false,
         };
 
@@ -1172,7 +1186,9 @@ pub async fn refresh_account_tokens(
                 .map_err(|error| format!("Ely.by token refresh failed: {error}"))?;
             if !res.status().is_success() {
                 let status = res.status();
-                if status.is_client_error() {
+                if status == reqwest::StatusCode::BAD_REQUEST
+                    || status == reqwest::StatusCode::UNAUTHORIZED
+                {
                     // Провайдер окончательно отверг refresh: сессия мертва.
                     mark_account_needs_relogin(app, &account.id);
                     account.needs_relogin = true;
@@ -1204,7 +1220,7 @@ pub async fn refresh_account_tokens(
             let res = client
                 .post("https://login.live.com/oauth20_token.srf")
                 .form(&[
-                    ("client_id", "00000000402b5328"),
+                    ("client_id", MICROSOFT_CLIENT_ID),
                     ("grant_type", "refresh_token"),
                     ("refresh_token", &refresh_token),
                 ])
@@ -1213,7 +1229,9 @@ pub async fn refresh_account_tokens(
                 .map_err(|error| format!("Microsoft token refresh failed: {error}"))?;
             if !res.status().is_success() {
                 let status = res.status();
-                if status.is_client_error() {
+                if status == reqwest::StatusCode::BAD_REQUEST
+                    || status == reqwest::StatusCode::UNAUTHORIZED
+                {
                     // Провайдер окончательно отверг refresh: сессия мертва.
                     mark_account_needs_relogin(app, &account.id);
                     account.needs_relogin = true;
@@ -1248,10 +1266,11 @@ pub async fn refresh_account_tokens(
             }
 
             let (xbl_token, uhs) = authenticate_xbox_live(&client, microsoft_access_token).await?;
-            let xsts_token = authenticate_xsts(&client, &xbl_token).await?;
+            let (xsts_token, xuid) = authenticate_xsts(&client, &xbl_token).await?;
             let (minecraft_access_token, expires_in) =
                 authenticate_minecraft(&client, &uhs, &xsts_token).await?;
 
+            refreshed_account.xuid = xuid.or(refreshed_account.xuid);
             refreshed_account.access_token = Some(minecraft_access_token);
             refreshed_account.expires_at = Some(now + expires_in);
         }
@@ -1274,6 +1293,7 @@ fn persist_refreshed_credentials(app: &AppHandle, refreshed: &Account) -> Result
 
         // Only replace values obtained from the refresh flow. This avoids clobbering
         // a concurrent profile or active-account change with an older in-memory copy.
+        stored.xuid.clone_from(&refreshed.xuid);
         stored.access_token = refreshed.access_token.clone();
         stored.refresh_token = refreshed.refresh_token.clone();
         stored.expires_at = refreshed.expires_at;

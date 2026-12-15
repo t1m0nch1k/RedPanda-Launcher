@@ -11,8 +11,9 @@ export default {
         card: 'var(--color-card)',
         'card-hover': 'var(--color-card-hover)',
         primary: {
-          DEFAULT: 'var(--color-primary, #F55E1D)',
-          hover: 'var(--color-primary-hover, #FF6B26)'
+          DEFAULT: 'rgb(var(--color-primary-rgb) / <alpha-value>)',
+          hover: 'rgb(var(--color-primary-hover-rgb) / <alpha-value>)',
+          strong: 'var(--color-primary-strong)'
         },
         muted: 'var(--color-muted)',
         border: 'var(--color-border)',

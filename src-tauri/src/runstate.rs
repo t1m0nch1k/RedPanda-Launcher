@@ -139,7 +139,38 @@ pub fn record_game_exit(app: &AppHandle, instance_id: &str) {
 ///
 /// Заодно чистит мусор из реестра: устаревшие «starting» записи и записи с
 /// мёртвым или переиспользованным PID.
+static PREPARING: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+pub struct LaunchReservation(String);
+
+impl Drop for LaunchReservation {
+    fn drop(&mut self) {
+        PREPARING
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(&self.0);
+    }
+}
+
+pub fn reserve_launch(app: &AppHandle, id: &str) -> Result<LaunchReservation, String> {
+    let mut preparing = PREPARING.lock().map_err(|error| error.to_string())?;
+    if preparing.contains(id) || running_on_disk(app, id) {
+        return Err(BUSY_INSTANCE_MESSAGE.to_string());
+    }
+    preparing.insert(id.to_string());
+    Ok(LaunchReservation(id.to_string()))
+}
+
 pub fn is_instance_running(app: &AppHandle, instance_id: &str) -> bool {
+    PREPARING
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .contains(instance_id)
+        || running_on_disk(app, instance_id)
+}
+
+fn running_on_disk(app: &AppHandle, instance_id: &str) -> bool {
     let Ok(path) = runstate_path(app) else {
         return false;
     };

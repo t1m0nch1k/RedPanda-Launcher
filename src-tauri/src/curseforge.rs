@@ -298,7 +298,7 @@ pub async fn download_curseforge_version(
 
 #[tauri::command]
 pub async fn download_curseforge_modpack(
-    _app: AppHandle,
+    app: AppHandle,
     download_url: String,
     file_name: String,
     expected_sha1: Option<String>,
@@ -322,5 +322,8 @@ pub async fn download_curseforge_modpack(
     crate::downloads::download_to_file_with_sha1(&client, &download_url, &path, &expected_sha1)
         .await?;
 
-    Ok(())
+    let result =
+        crate::import::import_curseforge_pack(app, path.to_string_lossy().into_owned()).await;
+    let _ = fs::remove_file(path);
+    result
 }

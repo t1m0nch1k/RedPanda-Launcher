@@ -6,13 +6,15 @@ import { toast } from "./Toast";
 import { AppSettings } from "../lib/ipc";
 
 interface CreateInstanceModalProps {
+  initialArchive?: string;
   onClose: () => void;
   onCreated: () => void;
 }
 
-export default function CreateInstanceModal({ onClose, onCreated }: CreateInstanceModalProps) {
+export default function CreateInstanceModal({ onClose, onCreated, initialArchive }: CreateInstanceModalProps) {
   const { t } = useTranslation();
-  const [name, setName] = useState("");
+  const [archive, setArchive] = useState(initialArchive);
+  const [name, setName] = useState(initialArchive?.split(/[\\/]/).pop()?.replace(/\.zip$/i, "") ?? "");
   const [gameVersion, setGameVersion] = useState("1.20.1");
   const [loaderType, setLoaderType] = useState("Vanilla");
   const [loaderVersion, setLoaderVersion] = useState("");
@@ -118,6 +120,7 @@ export default function CreateInstanceModal({ onClose, onCreated }: CreateInstan
           mods = ["embeddium", "ferrite-core", "entityculling"];
       }
     
+    const missing: string[] = [];
     for (const mod of mods) {
         try {
             const versions = await invoke<any[]>("get_modrinth_versions", {
@@ -126,17 +129,23 @@ export default function CreateInstanceModal({ onClose, onCreated }: CreateInstan
                 loader: loaderType,
                 projectType: "mod"
             });
-            if (versions && versions.length > 0) {
-                await invoke("download_modrinth_version", {
-                    instanceId,
-                    versionId: versions[0].id,
-                    projectType: "mod"
-                });
+            if (!versions?.length) {
+                missing.push(mod);
+                continue;
             }
-        } catch(e) {
-             console.error(`Failed to install ${mod}`, e);
+            const plan = await invoke<{ id: string }>("preview_mod_install", {
+                instanceId,
+                source: "modrinth",
+                id: versions[0].id,
+                projectType: "mod",
+            });
+            await invoke("execute_mod_install", { planId: plan.id });
+        } catch (error) {
+            missing.push(mod);
+            console.error("Optimization mod installation failed", mod, error);
         }
     }
+    if (missing.length) throw new Error(missing.join(", "));
   };
 
   const handleCreate = async () => {
@@ -144,20 +153,21 @@ export default function CreateInstanceModal({ onClose, onCreated }: CreateInstan
     
     setIsCreating(true);
     try {
-      const newInstance = await invoke<any>("add_instance", {
+      const newInstance = await invoke<any>(archive ? "import_loose_pack" : "add_instance", {
+        path: archive,
         name: name.trim(),
         gameVersion: gameVersion.trim(),
         loaderType,
         loaderVersion: loaderType === "Vanilla" ? "" : loaderVersion.trim()
       });
 
-      if (optimizeFPS && loaderType !== "Vanilla") {
+      if (!archive && optimizeFPS && loaderType !== "Vanilla") {
          toast.info(t("create_instance.installing_opt_mods"));
          try {
             await installOptimizationMods(newInstance.id, gameVersion.trim(), loaderType);
             toast.success(t("create_instance.opt_mods_installed"));
          } catch(e) {
-            toast.error(t("create_instance.error_opt_mods"));
+            toast.error(t("create_instance.error_opt_mods") + " " + String(e));
          }
       }
 
@@ -174,11 +184,23 @@ export default function CreateInstanceModal({ onClose, onCreated }: CreateInstan
       const { open } = await import("@tauri-apps/plugin-dialog");
       const selected = await open({
         multiple: false,
-        filters: [{ name: "Modrinth Modpack", extensions: ["mrpack"] }]
+        filters: [{ name: "Modpack", extensions: ["mrpack", "zip"] }]
       });
       if (selected && typeof selected === "string") {
-        toast.info("Импорт сборки .mrpack запущен...");
-        await invoke("import_mrpack", { path: selected });
+        toast.info("Импорт сборки запущен...");
+        try {
+          await invoke("import_modpack_archive", { path: selected });
+        } catch (error) {
+          if (String(error) === "SELECT_PACK_VERSION") {
+            setArchive(selected);
+            setName(selected.split(/[\\/]/).pop()?.replace(/\.zip$/i, "") ?? "");
+            return;
+          }
+          if (["RESOURCE_PACK", "SHADER_PACK"].includes(String(error))) {
+            throw new Error("Это игровой ресурс. Перетащите ZIP на главный экран для установки.");
+          }
+          throw error;
+        }
         toast.success("Сборка успешно импортирована!");
         onCreated();
       }
@@ -191,9 +213,9 @@ export default function CreateInstanceModal({ onClose, onCreated }: CreateInstan
   const loaderOptions = [
     { id: "Vanilla", name: "Vanilla", desc: t("create_instance.desc_vanilla"), color: "text-white" },
     { id: "Fabric", name: "Fabric", desc: t("create_instance.desc_fabric"), color: "text-[#DBC39A]" },
-    { id: "Forge", name: "Forge", desc: t("create_instance.desc_forge"), color: "text-[#DF8D68]" },
+    { id: "Forge", name: "Forge", desc: t("create_instance.desc_forge"), color: "text-primary-strong" },
     { id: "Quilt", name: "Quilt", desc: t("create_instance.desc_quilt"), color: "text-[#8E69C6]" },
-    { id: "NeoForge", name: "NeoForge", desc: t("create_instance.desc_neoforge"), color: "text-[#E36636]" },
+    { id: "NeoForge", name: "NeoForge", desc: t("create_instance.desc_neoforge"), color: "text-primary-strong" },
   ];
 
   return (
@@ -204,8 +226,8 @@ export default function CreateInstanceModal({ onClose, onCreated }: CreateInstan
         {/* Header */}
         <div className="deck-modal-header">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 bg-[#291b14] border border-[#f55e1d]/40 rounded flex items-center justify-center text-primary shrink-0 shadow-[0_0_12px_rgba(245,94,29,0.2)]">
-              <Box size={18} className="text-[#f55e1d]" />
+            <div className="w-9 h-9 bg-card-hover border border-primary/40 rounded flex items-center justify-center text-primary shrink-0 shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.2)]">
+              <Box size={18} className="text-primary" />
             </div>
             <div>
               <span className="deck-modal-eyebrow">REDPANDA / NEW INSTANCE</span>
@@ -220,11 +242,11 @@ export default function CreateInstanceModal({ onClose, onCreated }: CreateInstan
         </div>
 
         {/* Content */}
-        <div className="p-6 flex flex-col gap-5 bg-[#17120e]">
+        <div className="p-6 flex flex-col gap-5 bg-background">
           
           <div>
-            <label className="text-xs text-[#a69284] mb-2 block uppercase tracking-wider font-mono font-bold flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#f55e1d]" />
+            <label className="text-xs text-muted mb-2 block uppercase tracking-wider font-mono font-bold flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-primary" />
               {t("create_instance.name")}
             </label>
             <input 
@@ -232,7 +254,7 @@ export default function CreateInstanceModal({ onClose, onCreated }: CreateInstan
               placeholder={t("create_instance.name_placeholder")}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full bg-[#120e0c] border border-[#382921] focus:border-[#f55e1d] rounded px-4 py-2.5 text-xs text-white placeholder-[#78675c] focus:outline-none font-mono transition-colors"
+              className="w-full bg-background border border-border focus:border-primary rounded px-4 py-2.5 text-xs text-white placeholder-muted focus:outline-none font-mono transition-colors"
               autoFocus
             />
           </div>
@@ -240,7 +262,7 @@ export default function CreateInstanceModal({ onClose, onCreated }: CreateInstan
           <div className="grid grid-cols-2 gap-4">
             <div>
               <div className="flex items-center justify-between mb-2">
-                <label className="text-xs text-[#a69284] block uppercase tracking-wider font-mono font-bold">
+                <label className="text-xs text-muted block uppercase tracking-wider font-mono font-bold">
                   {t("create_instance.version")}
                 </label>
                 <label className="flex items-center gap-1.5 cursor-pointer select-none group">
@@ -248,53 +270,53 @@ export default function CreateInstanceModal({ onClose, onCreated }: CreateInstan
                     type="checkbox"
                     checked={showSnapshots}
                     onChange={(e) => setShowSnapshots(e.target.checked)}
-                    className="w-3.5 h-3.5 accent-[#f55e1d] cursor-pointer rounded"
+                    className="w-3.5 h-3.5 accent-primary cursor-pointer rounded"
                   />
-                  <span className="text-[11px] font-mono text-[#a69284] group-hover:text-white transition-colors">Снапшоты</span>
+                  <span className="text-[11px] font-mono text-muted group-hover:text-white transition-colors">Снапшоты</span>
                 </label>
               </div>
               <select 
                 value={gameVersion}
                 onChange={(e) => setGameVersion(e.target.value)}
                 disabled={loadingVersions}
-                className="w-full bg-[#120e0c] border border-[#382921] focus:border-[#f55e1d] rounded px-3 py-2.5 text-xs text-white focus:outline-none font-mono transition-colors appearance-none cursor-pointer disabled:opacity-50"
+                className="w-full bg-background border border-border focus:border-primary rounded px-3 py-2.5 text-xs text-white focus:outline-none font-mono transition-colors appearance-none cursor-pointer disabled:opacity-50"
               >
                 {loadingVersions ? (
                   <option>{t("common.loading")}</option>
                 ) : (
                   mcVersions.map(v => (
-                    <option key={v} value={v} className="bg-[#18120e]">{v}</option>
+                    <option key={v} value={v} className="bg-background">{v}</option>
                   ))
                 )}
               </select>
             </div>
             <div>
-              <label className="text-xs text-[#a69284] mb-2 block uppercase tracking-wider font-mono font-bold">
+              <label className="text-xs text-muted mb-2 block uppercase tracking-wider font-mono font-bold">
                 {t("create_instance.loader")}
               </label>
               <select 
                 value={loaderType}
                 onChange={(e) => setLoaderType(e.target.value)}
-                className="w-full bg-[#120e0c] border border-[#382921] focus:border-[#f55e1d] rounded px-3 py-2.5 text-xs text-white focus:outline-none font-mono transition-colors appearance-none cursor-pointer"
+                className="w-full bg-background border border-border focus:border-primary rounded px-3 py-2.5 text-xs text-white focus:outline-none font-mono transition-colors appearance-none cursor-pointer"
               >
                 {loaderOptions.map(opt => (
-                  <option key={opt.id} value={opt.id} className="bg-[#18120e]">{opt.name}</option>
+                  <option key={opt.id} value={opt.id} className="bg-background">{opt.name}</option>
                 ))}
               </select>
             </div>
           </div>
 
           {loaderType !== "Vanilla" && (
-            <div className="p-3.5 bg-[#130f0d] border border-[#33251d] rounded space-y-3 animate-in fade-in slide-in-from-top-2 duration-200">
+            <div className="p-3.5 bg-background border border-border rounded space-y-3 animate-in fade-in slide-in-from-top-2 duration-200">
               <div>
-                <label className="text-xs text-[#a69284] mb-2 block uppercase tracking-wider font-mono font-bold flex items-center gap-1.5">
-                  <Layers size={13} className="text-[#f55e1d]" /> {t("create_instance.loader_version", { loader: loaderType })}
+                <label className="text-xs text-muted mb-2 block uppercase tracking-wider font-mono font-bold flex items-center gap-1.5">
+                  <Layers size={13} className="text-primary" /> {t("create_instance.loader_version", { loader: loaderType })}
                 </label>
                 <select
                   value={loaderVersion}
                   onChange={(e) => setLoaderVersion(e.target.value)}
                   disabled={loadingLoaderVersions}
-                  className="w-full bg-[#120e0c] border border-[#382921] focus:border-[#f55e1d] rounded px-3 py-2 text-xs text-white focus:outline-none font-mono transition-colors appearance-none cursor-pointer disabled:opacity-50"
+                  className="w-full bg-background border border-border focus:border-primary rounded px-3 py-2 text-xs text-white focus:outline-none font-mono transition-colors appearance-none cursor-pointer disabled:opacity-50"
                 >
                   {loadingLoaderVersions ? (
                     <option>{t("common.loading")}</option>
@@ -302,28 +324,29 @@ export default function CreateInstanceModal({ onClose, onCreated }: CreateInstan
                     <option value="">{t("create_instance.latest_available")}</option>
                   ) : (
                     loaderVersions.map(v => (
-                      <option key={v} value={v} className="bg-[#18120e]">{v}</option>
+                      <option key={v} value={v} className="bg-background">{v}</option>
                     ))
                   )}
                 </select>
-                <p className="text-[10px] text-[#8c7a6e] font-mono mt-1.5">
+                <p className="text-[10px] text-muted font-mono mt-1.5">
                   {t("create_instance.leave_empty_latest")}
                 </p>
               </div>
 
-              <div className="pt-2 border-t border-[#291e18] flex items-start gap-3">
+              <div className="pt-2 border-t border-card-hover flex items-start gap-3">
                 <input
                   id="optimize"
                   type="checkbox"
-                  checked={optimizeFPS}
+                  disabled={!!archive}
+                  checked={!archive && optimizeFPS}
                   onChange={(e) => setOptimizeFPS(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 accent-[#f55e1d] cursor-pointer rounded"
+                  className="mt-0.5 w-4 h-4 accent-primary cursor-pointer rounded"
                 />
                 <div className="flex flex-col">
                   <label htmlFor="optimize" className="text-xs font-mono font-bold text-white cursor-pointer">
                     {t("create_instance.install_opt_mods")}
                   </label>
-                  <p className="text-[10px] text-[#a69284] mt-0.5 font-mono">
+                  <p className="text-[10px] text-muted mt-0.5 font-mono">
                     {t("create_instance.opt_mods_desc")}
                   </p>
                 </div>
@@ -337,14 +360,14 @@ export default function CreateInstanceModal({ onClose, onCreated }: CreateInstan
         <div className="deck-modal-footer">
           <button
             onClick={handleImportMrpack}
-            className="px-3 py-1.5 rounded text-xs font-mono font-bold border border-[#f55e1d]/40 text-[#ff7537] hover:bg-[#f55e1d]/10 transition-colors flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded text-xs font-mono font-bold border border-primary/40 text-primary-hover hover:bg-primary/10 transition-colors flex items-center gap-1.5"
           >
-            <Box size={14} /> Импорт (.mrpack)
+            <Box size={14} /> {archive ? "Выберите версию игры и загрузчик" : "Импорт (.mrpack, .zip)"}
           </button>
           <div className="flex items-center gap-2">
             <button 
               onClick={onClose} 
-              className="px-4 py-1.5 rounded text-xs font-mono text-[#a69284] hover:text-white border border-[#382921] bg-[#201813] hover:bg-[#2b2019] transition-colors"
+              className="px-4 py-1.5 rounded text-xs font-mono text-muted hover:text-white border border-border bg-card hover:bg-card-hover transition-colors"
             >
               {t("create_instance.cancel")}
             </button>

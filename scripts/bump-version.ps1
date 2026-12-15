@@ -35,6 +35,12 @@ $VersionFiles = @(
     @{ Path = "installer/src-tauri/tauri.conf.json"; Pattern = '"version"\s*:\s*"[^"]+"'; Replacement = "`"version`": `"$BaseVersion`"" }
 )
 
+$rootLockPath = Join-Path (Get-Location) "package-lock.json"
+$rootLock = Get-Content -LiteralPath $rootLockPath -Raw
+$rootPackage = '(?s)("packages"\s*:\s*\{\s*""\s*:\s*\{\s*"name"\s*:\s*"redpanda-launcher"\s*,\s*"version"\s*:\s*")[^"]+(")'
+$rootLock = [regex]::Replace($rootLock, $rootPackage, ('${1}' + $BaseVersion + '${2}'))
+[IO.File]::WriteAllText($rootLockPath, $rootLock)
+
 foreach ($item in $VersionFiles) {
     $filePath = Join-Path (Get-Location) $item.Path
     $content = Get-Content $filePath -Raw

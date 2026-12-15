@@ -125,8 +125,7 @@ p {{ line-height: 1.5; color: #d4d4d4; }}
                                     );
                                     let _ = socket.write_all(response.as_bytes()).await;
                                     let _ = socket.flush().await;
-                                    return Err(std::io::Error::new(
-                                        std::io::ErrorKind::Other,
+                                    return Err(std::io::Error::other(
                                         format!("OAuth provider error: {err}: {desc}"),
                                     ));
                                 }

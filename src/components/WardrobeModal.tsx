@@ -117,8 +117,8 @@ export default function WardrobeModal({ account, selectedInstance, onClose, onAp
       <div className="deck-modal-laser" />
       <header className="deck-modal-header">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-[#291b14] border border-[#f55e1d]/40 rounded flex items-center justify-center text-primary shrink-0 shadow-[0_0_12px_rgba(245,94,29,0.2)]">
-            <Shirt size={20} className="text-[#f55e1d]" />
+          <div className="w-10 h-10 bg-card-hover border border-primary/40 rounded flex items-center justify-center text-primary shrink-0 shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.2)]">
+            <Shirt size={20} className="text-primary" />
           </div>
           <div className="flex-1">
             <span className="deck-modal-eyebrow">REDPANDA / {account.username} ({account.account_type})</span>
@@ -127,39 +127,39 @@ export default function WardrobeModal({ account, selectedInstance, onClose, onAp
         </div>
         <button ref={closeRef} onClick={onClose} disabled={busy || loading || syncing} aria-label={t("common.close")} className="deck-modal-close disabled:opacity-40"><X size={17} /></button>
       </header>
-      <div className="grid grid-cols-[280px_1fr] max-[700px]:grid-cols-1 min-h-0 overflow-y-auto custom-scrollbar bg-[#16110e]">
-        <div className="bg-[#120e0c] border-r border-[#33241b] flex flex-col items-center justify-center p-4 relative">
+      <div className="grid grid-cols-[280px_1fr] max-[700px]:grid-cols-1 min-h-0 overflow-y-auto custom-scrollbar bg-background">
+        <div className="bg-background border-r border-border flex flex-col items-center justify-center p-4 relative">
           <div className="absolute inset-0 opacity-10 pointer-events-none" style={{ backgroundImage: "linear-gradient(currentColor 1px, transparent 1px),linear-gradient(90deg,currentColor 1px,transparent 1px)", backgroundSize: "24px 24px" }} />
           <div className="relative"><SkinViewer skinUrl={currentSkin} model={model} width={240} height={320} /></div>
-          <p className="text-xs text-[#a69284] font-mono relative text-center mt-2">{t("wardrobe.rotate")}</p>
-          <span className="mt-3 text-[10px] font-mono border border-[#382921] bg-[#1a1410] px-3 py-1 text-[#f5ece5] uppercase tracking-wider relative rounded">{model} / {preview ? `${preview.width} × ${preview.height}` : "3D PREVIEW"}</span>
+          <p className="text-xs text-muted font-mono relative text-center mt-2">{t("wardrobe.rotate")}</p>
+          <span className="mt-3 text-[10px] font-mono border border-border bg-card px-3 py-1 text-text uppercase tracking-wider relative rounded">{model} / {preview ? `${preview.width} × ${preview.height}` : "3D PREVIEW"}</span>
         </div>
         <div className="p-5 space-y-4">
           {account.account_type === "ElyBy" && (
-            <div className="p-3.5 rounded bg-[#1e1511] border border-[#f55e1d]/30 space-y-2.5">
+            <div className="p-3.5 rounded bg-card border border-primary/30 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-mono font-bold text-[#f55e1d] uppercase tracking-wider flex items-center gap-1.5">
+                <span className="text-xs font-mono font-bold text-primary uppercase tracking-wider flex items-center gap-1.5">
                   <Sparkles size={14} /> Ely.by Профиль
                 </span>
                 <button
                   type="button"
                   onClick={syncFromElyBy}
                   disabled={syncing || busy || loading}
-                  className="text-[11px] font-mono text-[#f55e1d] hover:text-white flex items-center gap-1.5 transition-colors disabled:opacity-40 bg-[#291b14] px-2.5 py-1 rounded border border-[#f55e1d]/30"
+                  className="text-[11px] font-mono text-primary hover:text-white flex items-center gap-1.5 transition-colors disabled:opacity-40 bg-card-hover px-2.5 py-1 rounded border border-primary/30"
                 >
                   <RefreshCw size={12} className={syncing ? "animate-spin" : ""} />
                   {syncing ? t("wardrobe.syncing") : t("wardrobe.sync_elyby")}
                 </button>
               </div>
-              <p className="text-xs text-[#a69284] font-mono leading-relaxed">
+              <p className="text-xs text-muted font-mono leading-relaxed">
                 {t("wardrobe.elyby_info")}
               </p>
               <button
                 type="button"
                 onClick={() => void openUrl("https://account.ely.by/skins")}
-                className="w-full flex items-center justify-center gap-2 py-2 px-3 text-xs font-mono font-medium text-white bg-[#251710] hover:bg-[#321c14] border border-[#f55e1d]/40 rounded transition-all shadow-sm"
+                className="w-full flex items-center justify-center gap-2 py-2 px-3 text-xs font-mono font-medium text-white bg-card hover:bg-border border border-primary/40 rounded transition-all shadow-sm"
               >
-                <ExternalLink size={14} className="text-[#f55e1d]" />
+                <ExternalLink size={14} className="text-primary" />
                 {t("wardrobe.open_elyby")}
               </button>
             </div>
@@ -167,13 +167,13 @@ export default function WardrobeModal({ account, selectedInstance, onClose, onAp
 
           <div>
             <h3 className="text-xs font-mono font-bold text-white uppercase tracking-wider mb-2 flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#f55e1d]" />{t("wardrobe.file")}
+              <span className="w-1.5 h-1.5 rounded-full bg-primary" />{t("wardrobe.file")}
             </h3>
-            <button onClick={pick} disabled={busy || loading || syncing} className="w-full border border-dashed border-[#f55e1d]/50 bg-[#241710] hover:bg-[#301d14] rounded px-4 py-3 flex items-center gap-3 text-left disabled:opacity-40 transition-colors">
+            <button onClick={pick} disabled={busy || loading || syncing} className="w-full border border-dashed border-primary/50 bg-card hover:bg-card-hover rounded px-4 py-3 flex items-center gap-3 text-left disabled:opacity-40 transition-colors">
               {loading ? <Loader2 className="animate-spin text-primary" /> : <ImagePlus className="text-primary" />}
               <div>
                 <p className="text-sm text-white font-semibold">{path ? path.split(/[\\/]/).pop() : t("wardrobe.choose")}</p>
-                <p className="text-xs text-[#a69284] font-mono mt-1">PNG · 64×64 / 64×32 · {t("wardrobe.limit")}</p>
+                <p className="text-xs text-muted font-mono mt-1">PNG · 64×64 / 64×32 · {t("wardrobe.limit")}</p>
               </div>
             </button>
           </div>
@@ -187,7 +187,7 @@ export default function WardrobeModal({ account, selectedInstance, onClose, onAp
                   disabled={value === "slim" && preview?.height === 32}
                   aria-pressed={model === value}
                   onClick={() => { setModel(value); setSuccess(false); }}
-                  className={`p-2.5 rounded border text-left transition-all disabled:opacity-40 ${model === value ? "border-[#f55e1d] bg-[#2d1b13] text-white shadow-[0_0_12px_rgba(245,94,29,0.2)]" : "border-[#382921] bg-[#1a1410] text-[#a69284] hover:text-white"}`}
+                  className={`p-2.5 rounded border text-left transition-all disabled:opacity-40 ${model === value ? "border-primary bg-card-hover text-white shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.2)]" : "border-border bg-card text-muted hover:text-white"}`}
                 >
                   <span className="text-sm font-semibold block">{value === "classic" ? "Classic" : "Slim"}</span>
                   <p className="text-xs mt-1 font-mono">{t(value === "classic" ? "wardrobe.classic" : "wardrobe.slim")}</p>
@@ -203,7 +203,7 @@ export default function WardrobeModal({ account, selectedInstance, onClose, onAp
               value={mode}
               disabled={busy || loading || syncing}
               onChange={e => { setMode(e.target.value); setSuccess(false); }}
-              className="w-full bg-[#120e0c] border border-[#382921] focus:border-[#f55e1d] rounded p-2.5 text-xs font-mono text-white focus:outline-none"
+              className="w-full bg-background border border-border focus:border-primary rounded p-2.5 text-xs font-mono text-white focus:outline-none"
             >
               {account.account_type === "Microsoft" && <option value="profile">{t("wardrobe.profile")}</option>}
               <option value="local">{t("wardrobe.local")}</option>
@@ -217,7 +217,7 @@ export default function WardrobeModal({ account, selectedInstance, onClose, onAp
                   value={instanceId}
                   disabled={busy || loading || syncing || instances.length === 0}
                   onChange={e => { setInstanceId(e.target.value); setSuccess(false); }}
-                  className="w-full mt-2 bg-[#120e0c] border border-[#382921] focus:border-[#f55e1d] rounded p-2.5 text-xs font-mono text-white focus:outline-none"
+                  className="w-full mt-2 bg-background border border-border focus:border-primary rounded p-2.5 text-xs font-mono text-white focus:outline-none"
                 >
                   {instances.length === 0 && <option value="">{t("wardrobe.no_instance")}</option>}
                   {instances.map(i => <option key={i.id} value={i.id}>{i.name} · {i.game_version} {i.loader_type}</option>)}
@@ -229,7 +229,7 @@ export default function WardrobeModal({ account, selectedInstance, onClose, onAp
                       <AlertTriangle size={15} className="text-amber-400 shrink-0" />
                       {t("wardrobe.no_modded_instances_warning")}
                     </div>
-                    <p className="text-[#a69284] text-[11px] leading-relaxed">
+                    <p className="text-muted text-[11px] leading-relaxed">
                       {t("wardrobe.create_modded_hint")}
                     </p>
                   </div>
@@ -237,7 +237,7 @@ export default function WardrobeModal({ account, selectedInstance, onClose, onAp
               </>
             )}
 
-            <p className="text-xs text-[#a69284] font-mono leading-relaxed mt-2">
+            <p className="text-xs text-muted font-mono leading-relaxed mt-2">
               {t(mode === "profile" ? "wardrobe.profile_description" : "wardrobe.local_description")}
             </p>
           </div>
@@ -247,7 +247,7 @@ export default function WardrobeModal({ account, selectedInstance, onClose, onAp
         </div>
       </div>
       <footer className="deck-modal-footer">
-        <p className="text-xs text-[#a69284] font-mono">{preview ? `${preview.width} × ${preview.height} · ${model === "classic" ? "Classic" : "Slim"}` : t("wardrobe.choose")}</p>
+        <p className="text-xs text-muted font-mono">{preview ? `${preview.width} × ${preview.height} · ${model === "classic" ? "Classic" : "Slim"}` : t("wardrobe.choose")}</p>
         <button
           onClick={apply}
           disabled={!path || busy || loading || syncing || (mode === "local" && !instanceId)}

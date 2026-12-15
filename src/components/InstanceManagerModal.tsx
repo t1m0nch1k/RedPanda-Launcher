@@ -9,7 +9,7 @@ import ModrinthBrowser from "./ModrinthBrowser";
 import CurseForgeBrowser from "./CurseForgeBrowser";
 import WorldsTab from "./instance_tabs/WorldsTab";
 import ScreenshotsTab from "./instance_tabs/ScreenshotsTab";
-import { InstallTask, command, getErrorMessage } from "../lib/ipc";
+import { command, getErrorMessage } from "../lib/ipc";
 import { toast } from "./Toast";
 import { useTranslation } from "react-i18next";
 
@@ -299,31 +299,13 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
         return;
       }
       
-      const tasks: InstallTask[] = await invoke("resolve_dependencies", {
+      const plan = await invoke<{ id: string }>("preview_mod_install", {
         instanceId: instance.id,
         source: "modrinth",
         id: versions[0].id,
-        gameVersion: instance.game_version,
-        loader: instance.loader_type,
+        projectType: "mod",
       });
-
-      for (const task of tasks) {
-        if (task.source === "modrinth") {
-          await invoke("download_modrinth_version", {
-            instanceId: instance.id,
-            versionId: task.id,
-            projectType: "mod"
-          });
-        } else if (task.source === "curseforge") {
-          await invoke("download_curseforge_version", {
-            instanceId: instance.id,
-            downloadUrl: task.url,
-            fileName: task.filename,
-            projectType: "mod",
-            expectedSha1: task.sha1
-          });
-        }
-      }
+      await invoke("execute_mod_install", { planId: plan.id });
       
       toast.success("Мод e4mc успешно установлен!");
       await loadMods();
@@ -365,31 +347,13 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
         return;
       }
 
-      const tasks: InstallTask[] = await invoke("resolve_dependencies", {
+      const plan = await invoke<{ id: string }>("preview_mod_install", {
         instanceId: instance.id,
         source: "curseforge",
         id: targetVersion.id.toString(),
-        gameVersion: instance.game_version,
-        loader: instance.loader_type,
+        projectType: "mod",
       });
-
-      for (const task of tasks) {
-        if (task.source === "modrinth") {
-          await invoke("download_modrinth_version", {
-            instanceId: instance.id,
-            versionId: task.id,
-            projectType: "mod"
-          });
-        } else if (task.source === "curseforge") {
-          await invoke("download_curseforge_version", {
-            instanceId: instance.id,
-            downloadUrl: task.url,
-            fileName: task.filename,
-            projectType: "mod",
-            expectedSha1: task.sha1
-          });
-        }
-      }
+      await invoke("execute_mod_install", { planId: plan.id });
 
       toast.success("Мод e4steam успешно установлен!");
       await loadMods();
@@ -509,19 +473,19 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
         <div className="deck-modal-laser" />
         
         {/* === LEFT SIDEBAR === */}
-        <div className="w-64 bg-[#140f0c] border-r border-[#302219] flex flex-col shrink-0 h-full select-none">
+        <div className="w-64 bg-background border-r border-card-hover flex flex-col shrink-0 h-full select-none">
           {/* Header */}
-          <div className="p-4 border-b border-[#302219] bg-[#1a130f] flex flex-col justify-center min-h-[72px]">
-            <span className="deck-modal-eyebrow text-[10px] tracking-wider text-[#ff7537] font-mono">
+          <div className="p-4 border-b border-card-hover bg-card flex flex-col justify-center min-h-[72px]">
+            <span className="deck-modal-eyebrow text-[10px] tracking-wider text-primary-hover font-mono">
               INSTANCE HUB
             </span>
             <h2 className="text-sm font-bold text-white leading-tight font-sans truncate mb-1" title={instance.name}>
               {instance.name}
             </h2>
-            <div className="flex items-center gap-1.5 text-xs text-[#a69284] font-mono">
+            <div className="flex items-center gap-1.5 text-xs text-muted font-mono">
               <span>{instance.game_version}</span>
               <span>•</span>
-              <span className="px-1.5 py-0.2 rounded bg-[#ff7537]/15 text-[#ff7537] font-semibold border border-[#ff7537]/25 text-[11px]">
+              <span className="px-1.5 py-0.2 rounded bg-primary-hover/15 text-primary-hover font-semibold border border-primary-hover/25 text-[11px]">
                 {instance.loader_type}
               </span>
             </div>
@@ -533,12 +497,12 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
               onClick={() => setActiveTab("mods")}
               className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-mono font-bold transition-all text-left ${
                 activeTab === "mods"
-                  ? "bg-gradient-to-r from-[#2c1b12] to-[#1e140e] border border-[#f55e1d]/60 text-white shadow-[0_0_12px_rgba(245,94,29,0.2)]"
-                  : "text-[#a69284] hover:text-white hover:bg-[#1f1712] border border-transparent"
+                  ? "bg-gradient-to-r from-card-hover to-card border border-primary/60 text-white shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.2)]"
+                  : "text-muted hover:text-white hover:bg-card border border-transparent"
               }`}
             >
               <div className="flex items-center gap-2.5">
-                <Puzzle size={16} className={activeTab === "mods" ? "text-[#f55e1d]" : "text-[#78675c]"} />
+                <Puzzle size={16} className={activeTab === "mods" ? "text-primary" : "text-muted"} />
                 <span>{t("instance_manager.mods")}</span>
               </div>
               <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-black/40 text-stone-300 border border-stone-800">
@@ -550,12 +514,12 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
               onClick={() => setActiveTab("resources")}
               className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-mono font-bold transition-all text-left ${
                 activeTab === "resources"
-                  ? "bg-gradient-to-r from-[#2c1b12] to-[#1e140e] border border-[#f55e1d]/60 text-white shadow-[0_0_12px_rgba(245,94,29,0.2)]"
-                  : "text-[#a69284] hover:text-white hover:bg-[#1f1712] border border-transparent"
+                  ? "bg-gradient-to-r from-card-hover to-card border border-primary/60 text-white shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.2)]"
+                  : "text-muted hover:text-white hover:bg-card border border-transparent"
               }`}
             >
               <div className="flex items-center gap-2.5">
-                <Palette size={16} className={activeTab === "resources" ? "text-[#f55e1d]" : "text-[#78675c]"} />
+                <Palette size={16} className={activeTab === "resources" ? "text-primary" : "text-muted"} />
                 <span>{t("instance_manager.resources")}</span>
               </div>
               <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-black/40 text-stone-300 border border-stone-800">
@@ -567,11 +531,11 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
               onClick={() => setActiveTab("worlds")}
               className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-mono font-bold transition-all text-left ${
                 activeTab === "worlds"
-                  ? "bg-gradient-to-r from-[#2c1b12] to-[#1e140e] border border-[#f55e1d]/60 text-white shadow-[0_0_12px_rgba(245,94,29,0.2)]"
-                  : "text-[#a69284] hover:text-white hover:bg-[#1f1712] border border-transparent"
+                  ? "bg-gradient-to-r from-card-hover to-card border border-primary/60 text-white shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.2)]"
+                  : "text-muted hover:text-white hover:bg-card border border-transparent"
               }`}
             >
-              <Globe size={16} className={activeTab === "worlds" ? "text-[#f55e1d]" : "text-[#78675c]"} />
+              <Globe size={16} className={activeTab === "worlds" ? "text-primary" : "text-muted"} />
               <span>Миры и сейвы</span>
             </button>
 
@@ -579,11 +543,11 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
               onClick={() => setActiveTab("screenshots")}
               className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-mono font-bold transition-all text-left ${
                 activeTab === "screenshots"
-                  ? "bg-gradient-to-r from-[#2c1b12] to-[#1e140e] border border-[#f55e1d]/60 text-white shadow-[0_0_12px_rgba(245,94,29,0.2)]"
-                  : "text-[#a69284] hover:text-white hover:bg-[#1f1712] border border-transparent"
+                  ? "bg-gradient-to-r from-card-hover to-card border border-primary/60 text-white shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.2)]"
+                  : "text-muted hover:text-white hover:bg-card border border-transparent"
               }`}
             >
-              <Camera size={16} className={activeTab === "screenshots" ? "text-[#f55e1d]" : "text-[#78675c]"} />
+              <Camera size={16} className={activeTab === "screenshots" ? "text-primary" : "text-muted"} />
               <span>Скриншоты</span>
             </button>
 
@@ -591,11 +555,11 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
               onClick={() => setActiveTab("settings")}
               className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-mono font-bold transition-all text-left ${
                 activeTab === "settings"
-                  ? "bg-gradient-to-r from-[#2c1b12] to-[#1e140e] border border-[#f55e1d]/60 text-white shadow-[0_0_12px_rgba(245,94,29,0.2)]"
-                  : "text-[#a69284] hover:text-white hover:bg-[#1f1712] border border-transparent"
+                  ? "bg-gradient-to-r from-card-hover to-card border border-primary/60 text-white shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.2)]"
+                  : "text-muted hover:text-white hover:bg-card border border-transparent"
               }`}
             >
-              <SettingsIcon size={16} className={activeTab === "settings" ? "text-[#f55e1d]" : "text-[#78675c]"} />
+              <SettingsIcon size={16} className={activeTab === "settings" ? "text-primary" : "text-muted"} />
               <span>{t("instance_manager.settings")}</span>
             </button>
 
@@ -603,11 +567,11 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
               onClick={() => setActiveTab("diagnostics")}
               className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-mono font-bold transition-all text-left ${
                 activeTab === "diagnostics"
-                  ? "bg-gradient-to-r from-[#2c1b12] to-[#1e140e] border border-[#f55e1d]/60 text-white shadow-[0_0_12px_rgba(245,94,29,0.2)]"
-                  : "text-[#a69284] hover:text-white hover:bg-[#1f1712] border border-transparent"
+                  ? "bg-gradient-to-r from-card-hover to-card border border-primary/60 text-white shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.2)]"
+                  : "text-muted hover:text-white hover:bg-card border border-transparent"
               }`}
             >
-              <Stethoscope size={16} className={activeTab === "diagnostics" ? "text-[#f55e1d]" : "text-[#78675c]"} />
+              <Stethoscope size={16} className={activeTab === "diagnostics" ? "text-primary" : "text-muted"} />
               <span>{t("instance_manager.diagnostics")}</span>
             </button>
 
@@ -615,23 +579,23 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
               onClick={() => setActiveTab("multiplayer")}
               className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-mono font-bold transition-all text-left ${
                 activeTab === "multiplayer"
-                  ? "bg-gradient-to-r from-[#2c1b12] to-[#1e140e] border border-[#f55e1d]/60 text-white shadow-[0_0_12px_rgba(245,94,29,0.2)]"
-                  : "text-[#a69284] hover:text-white hover:bg-[#1f1712] border border-transparent"
+                  ? "bg-gradient-to-r from-card-hover to-card border border-primary/60 text-white shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.2)]"
+                  : "text-muted hover:text-white hover:bg-card border border-transparent"
               }`}
             >
-              <Globe size={16} className={activeTab === "multiplayer" ? "text-[#f55e1d]" : "text-[#78675c]"} />
+              <Globe size={16} className={activeTab === "multiplayer" ? "text-primary" : "text-muted"} />
               <span>Игра по сети</span>
             </button>
           </nav>
 
           {/* Sidebar Footer Quick Actions */}
-          <div className="p-3 border-t border-[#302219] bg-[#17110d] flex flex-col gap-2">
+          <div className="p-3 border-t border-card-hover bg-background flex flex-col gap-2">
             <button
               onClick={handleOpenFolder}
-              className="flex items-center gap-2 px-3 py-2 rounded text-xs text-[#b8a698] hover:text-white bg-[#221813] hover:bg-[#2b1f18] border border-[#38261c] transition-colors"
+              className="flex items-center gap-2 px-3 py-2 rounded text-xs text-muted hover:text-white bg-card hover:bg-card-hover border border-border transition-colors"
               title="Открыть папку сборки в проводнике"
             >
-              <FolderOpen size={14} className="text-[#ff7537]" />
+              <FolderOpen size={14} className="text-primary-hover" />
               <span className="truncate">Папка сборки</span>
               <ExternalLink size={12} className="ml-auto opacity-50" />
             </button>
@@ -646,11 +610,11 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
         </div>
 
         {/* === RIGHT CONTENT AREA === */}
-        <div className="flex-1 flex flex-col relative bg-[#17120e] min-w-0 h-full overflow-hidden">
+        <div className="flex-1 flex flex-col relative bg-background min-w-0 h-full overflow-hidden">
           {/* Top Bar */}
-          <div className="px-6 py-4 border-b border-[#302219] flex justify-between items-center bg-[#1c1511] min-h-[72px] shrink-0">
+          <div className="px-6 py-4 border-b border-card-hover flex justify-between items-center bg-card min-h-[72px] shrink-0">
             <div className="flex items-center gap-3">
-              <span className="w-2 h-2 rounded-full bg-[#f55e1d] shadow-[0_0_8px_#f55e1d]" />
+              <span className="w-2 h-2 rounded-full bg-primary shadow-[0_0_8px_var(--color-primary-glow)]" />
               <div>
                 <h3 className="font-bold text-white font-sans text-sm tracking-wide">
                   {activeTab === "mods" && t("instance_manager.manage_mods")}
@@ -661,7 +625,7 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                   {activeTab === "worlds" && "Сохранения и миры"}
                   {activeTab === "screenshots" && "Галерея скриншотов"}
                 </h3>
-                <p className="text-[11px] text-[#8e7a6d] font-mono mt-0.5">
+                <p className="text-[11px] text-muted font-mono mt-0.5">
                   {activeTab === "mods" && `Установлено модов: ${installedMods.length} • активных: ${enabledModsCount}`}
                   {activeTab === "resources" && `Ресурспаков: ${installedResourcePacks.length} • Шейдеров: ${installedShaders.length}`}
                   {activeTab === "settings" && "Конфигурация памяти, Java и графики"}
@@ -683,7 +647,7 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
           </div>
 
           {/* Dynamic Tab Body */}
-          <div className="flex-1 overflow-y-auto p-6 custom-scrollbar bg-[#15100d]">
+          <div className="flex-1 overflow-y-auto p-6 custom-scrollbar bg-background">
             {/* === WORLDS TAB === */}
             {activeTab === "worlds" && (
               <WorldsTab instanceId={instance.id} />
@@ -698,21 +662,21 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
             {activeTab === "mods" && (
               <div className="flex flex-col h-full gap-4">
                 {/* Search & Actions Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-3 bg-[#1c1511] p-3 rounded-lg border border-[#33241b]">
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-card p-3 rounded-lg border border-border">
                   {/* Left: Search input */}
                   <div className="relative flex-1 min-w-[200px] max-w-sm">
-                    <Search size={14} className="absolute left-3 top-2.5 text-[#8e7a6d]" />
+                    <Search size={14} className="absolute left-3 top-2.5 text-muted" />
                     <input
                       type="text"
                       value={searchModQuery}
                       onChange={(e) => setSearchModQuery(e.target.value)}
                       placeholder={`Поиск среди ${installedMods.length} модов...`}
-                      className="w-full bg-[#120d0a] border border-[#38261c] focus:border-[#f55e1d] rounded-md pl-9 pr-3 py-1.5 text-xs text-white placeholder-[#786558] outline-none transition-colors"
+                      className="w-full bg-background border border-border focus:border-primary rounded-md pl-9 pr-3 py-1.5 text-xs text-white placeholder-muted outline-none transition-colors"
                     />
                     {searchModQuery && (
                       <button 
                         onClick={() => setSearchModQuery("")}
-                        className="absolute right-2.5 top-2 text-[#786558] hover:text-white"
+                        className="absolute right-2.5 top-2 text-muted hover:text-white"
                       >
                         <X size={13} />
                       </button>
@@ -720,11 +684,11 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                   </div>
 
                   {/* Filter Pills */}
-                  <div className="flex items-center gap-1.5 bg-[#120d0a] p-1 rounded-md border border-[#2e2018]">
+                  <div className="flex items-center gap-1.5 bg-background p-1 rounded-md border border-card-hover">
                     <button
                       onClick={() => setModFilter("all")}
                       className={`px-2.5 py-1 rounded text-[11px] font-mono transition-colors ${
-                        modFilter === "all" ? "bg-[#2e1d15] text-[#ff7537] font-bold border border-[#f55e1d]/40" : "text-[#8e7a6d] hover:text-white"
+                        modFilter === "all" ? "bg-card-hover text-primary-hover font-bold border border-primary/40" : "text-muted hover:text-white"
                       }`}
                     >
                       Все ({installedMods.length})
@@ -732,7 +696,7 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                     <button
                       onClick={() => setModFilter("enabled")}
                       className={`px-2.5 py-1 rounded text-[11px] font-mono transition-colors ${
-                        modFilter === "enabled" ? "bg-[#2e1d15] text-emerald-400 font-bold border border-emerald-500/40" : "text-[#8e7a6d] hover:text-white"
+                        modFilter === "enabled" ? "bg-card-hover text-emerald-400 font-bold border border-emerald-500/40" : "text-muted hover:text-white"
                       }`}
                     >
                       Вкл ({enabledModsCount})
@@ -741,7 +705,7 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                       <button
                         onClick={() => setModFilter("disabled")}
                         className={`px-2.5 py-1 rounded text-[11px] font-mono transition-colors ${
-                          modFilter === "disabled" ? "bg-[#2e1d15] text-amber-400 font-bold border border-amber-500/40" : "text-[#8e7a6d] hover:text-white"
+                          modFilter === "disabled" ? "bg-card-hover text-amber-400 font-bold border border-amber-500/40" : "text-muted hover:text-white"
                         }`}
                       >
                         Выкл ({disabledModsCount})
@@ -751,7 +715,7 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                       <button
                         onClick={() => setModFilter("updates")}
                         className={`px-2.5 py-1 rounded text-[11px] font-mono transition-colors ${
-                          modFilter === "updates" ? "bg-[#2e1d15] text-emerald-400 font-bold border border-emerald-500/40" : "text-[#8e7a6d] hover:text-white"
+                          modFilter === "updates" ? "bg-card-hover text-emerald-400 font-bold border border-emerald-500/40" : "text-muted hover:text-white"
                         }`}
                       >
                         Обновления ({updatesCount})
@@ -764,10 +728,10 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                     <button
                       onClick={handleCheckUpdates}
                       disabled={checkingUpdates}
-                      className="px-3 py-1.5 rounded-md bg-[#221813] hover:bg-[#2b1f18] text-[#c7b5a8] hover:text-white border border-[#38271e] text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                      className="px-3 py-1.5 rounded-md bg-card hover:bg-card-hover text-muted hover:text-white border border-border text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
                       title="Проверить наличие обновлений на Modrinth"
                     >
-                      {checkingUpdates ? <Loader2 className="animate-spin text-[#ff7537]" size={13} /> : <RefreshCw size={13} />}
+                      {checkingUpdates ? <Loader2 className="animate-spin text-primary-hover" size={13} /> : <RefreshCw size={13} />}
                       <span>{checkingUpdates ? "Поиск..." : "Обновления"}</span>
                     </button>
 
@@ -781,7 +745,7 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
 
                     <button
                       onClick={() => { setModrinthProjectType("mod"); setShowCurseForge(true); }}
-                      className="px-3 py-1.5 rounded-md bg-[#f55e1d]/15 text-[#ff7537] hover:bg-[#f55e1d]/25 border border-[#f55e1d]/30 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-[0_0_10px_rgba(245,94,29,0.1)]"
+                      className="px-3 py-1.5 rounded-md bg-primary/15 text-primary-hover hover:bg-primary/25 border border-primary/30 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-[0_0_10px_rgb(var(--color-primary-rgb)_/_0.1)]"
                     >
                       <Plus size={14} />
                       <span>CurseForge</span>
@@ -790,15 +754,15 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                 </div>
 
                 {/* Mod Cards List */}
-                <div className="bg-[#18120e] border border-[#2e2018] rounded-lg flex-1 overflow-y-auto custom-scrollbar p-3">
+                <div className="bg-background border border-card-hover rounded-lg flex-1 overflow-y-auto custom-scrollbar p-3">
                   {loadingMods ? (
-                    <div className="flex items-center justify-center h-48 text-[#8e7a6d] flex-col gap-3">
-                      <Loader2 className="animate-spin text-[#ff7537]" size={26} />
+                    <div className="flex items-center justify-center h-48 text-muted flex-col gap-3">
+                      <Loader2 className="animate-spin text-primary-hover" size={26} />
                       <span className="text-xs font-mono">{t("instance_manager.loading_list")}</span>
                     </div>
                   ) : filteredMods.length === 0 ? (
-                    <div className="flex items-center justify-center h-48 text-[#8e7a6d] text-xs flex-col gap-2 p-8 text-center font-mono">
-                      <Puzzle size={36} className="opacity-20 mb-1 text-[#ff7537]" />
+                    <div className="flex items-center justify-center h-48 text-muted text-xs flex-col gap-2 p-8 text-center font-mono">
+                      <Puzzle size={36} className="opacity-20 mb-1 text-primary-hover" />
                       <span>
                         {searchModQuery ? `По запросу «${searchModQuery}» ничего не найдено` : "Моды не найдены. Добавьте моды кнопками выше!"}
                       </span>
@@ -814,16 +778,16 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                             key={mod.filename}
                             className={`px-3 py-2.5 rounded-lg border transition-all flex items-center justify-between group ${
                               mod.enabled
-                                ? "bg-[#1d1612] border-[#302219] hover:border-[#4d3324] hover:bg-[#221a15]"
-                                : "bg-[#140e0b]/70 border-[#221711] opacity-60 hover:opacity-90"
+                                ? "bg-card border-card-hover hover:border-[color:var(--rp-border-highlight)] hover:bg-card"
+                                : "bg-[color:color-mix(in_srgb,var(--color-bg)_70%,transparent)] border-card opacity-60 hover:opacity-90"
                             }`}
                           >
                             {/* Left: Info */}
                             <div className="flex items-center gap-3 min-w-0 pr-3">
-                              <div className="w-8 h-8 rounded-md bg-[#251b15] border border-[#3a291f] flex items-center justify-center shrink-0 text-[#ff7537] relative">
+                              <div className="w-8 h-8 rounded-md bg-card border border-border flex items-center justify-center shrink-0 text-primary-hover relative">
                                 <Puzzle size={15} />
                                 {hasUpdate && (
-                                  <div className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-[#1d1612]" />
+                                  <div className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-card" />
                                 )}
                               </div>
                               <div className="min-w-0">
@@ -842,7 +806,7 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                                     </span>
                                   )}
                                 </div>
-                                <div className="text-[11px] text-[#8e7a6d] font-mono mt-0.5">
+                                <div className="text-[11px] text-muted font-mono mt-0.5">
                                   {(mod.size / 1024 / 1024).toFixed(2)} МБ
                                 </div>
                               </div>
@@ -896,10 +860,10 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
             {activeTab === "resources" && (
               <div className="flex flex-col gap-6">
                 {/* Resourcepacks section */}
-                <div className="bg-[#18120e] border border-[#2e2018] rounded-lg p-4">
+                <div className="bg-background border border-card-hover rounded-lg p-4">
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
-                      <Palette size={16} className="text-[#ff7537]" />
+                      <Palette size={16} className="text-primary-hover" />
                       <h4 className="text-sm font-bold text-white">Ресурспаки ({installedResourcePacks.length})</h4>
                     </div>
                     <div className="flex items-center gap-2">
@@ -911,34 +875,34 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                       </button>
                       <button 
                         onClick={() => { setModrinthProjectType("resourcepack"); setShowCurseForge(true); }}
-                        className="px-2.5 py-1 rounded bg-[#f55e1d]/15 text-[#ff7537] hover:bg-[#f55e1d]/25 border border-[#f55e1d]/30 text-xs font-semibold flex items-center gap-1 transition-colors"
+                        className="px-2.5 py-1 rounded bg-primary/15 text-primary-hover hover:bg-primary/25 border border-primary/30 text-xs font-semibold flex items-center gap-1 transition-colors"
                       >
                         <Plus size={13} /> CurseForge
                       </button>
                     </div>
                   </div>
 
-                  <div className="bg-[#130d0a] border border-[#271b14] rounded-md overflow-hidden min-h-[90px]">
+                  <div className="bg-background border border-card rounded-md overflow-hidden min-h-[90px]">
                     {loadingResources ? (
                       <div className="flex justify-center items-center h-24">
-                        <Loader2 className="animate-spin text-[#ff7537]" size={20} />
+                        <Loader2 className="animate-spin text-primary-hover" size={20} />
                       </div>
                     ) : installedResourcePacks.length === 0 ? (
-                      <div className="flex justify-center items-center h-24 text-[#8e7a6d] text-xs flex-col gap-1.5 font-mono">
-                        <Palette size={20} className="opacity-30 text-[#ff7537]" />
+                      <div className="flex justify-center items-center h-24 text-muted text-xs flex-col gap-1.5 font-mono">
+                        <Palette size={20} className="opacity-30 text-primary-hover" />
                         <span>Ресурспаки не установлены</span>
                       </div>
                     ) : (
                       <div className="divide-y divide-[#271b14]">
                         {installedResourcePacks.map((pack, i) => (
-                          <div key={i} className="p-3 flex items-center justify-between group hover:bg-[#1c140f] transition-colors">
+                          <div key={i} className="p-3 flex items-center justify-between group hover:bg-card transition-colors">
                             <div className="flex items-center gap-3">
-                              <div className="w-8 h-8 bg-[#221813] border border-[#38261c] rounded flex items-center justify-center text-[#ff7537]">
+                              <div className="w-8 h-8 bg-card border border-border rounded flex items-center justify-center text-primary-hover">
                                 <Palette size={15} />
                               </div>
                               <div>
                                 <div className="text-xs font-medium text-white font-mono">{pack.filename}</div>
-                                <div className="text-[10px] text-[#8e7a6d] font-mono">{(pack.size / 1024 / 1024).toFixed(2)} МБ</div>
+                                <div className="text-[10px] text-muted font-mono">{(pack.size / 1024 / 1024).toFixed(2)} МБ</div>
                               </div>
                             </div>
                             <button 
@@ -956,10 +920,10 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                 </div>
 
                 {/* Shaders section */}
-                <div className="bg-[#18120e] border border-[#2e2018] rounded-lg p-4">
+                <div className="bg-background border border-card-hover rounded-lg p-4">
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
-                      <Palette size={16} className="text-[#ff7537]" />
+                      <Palette size={16} className="text-primary-hover" />
                       <h4 className="text-sm font-bold text-white">Шейдерпаки ({installedShaders.length})</h4>
                     </div>
                     <div className="flex items-center gap-2">
@@ -971,34 +935,34 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                       </button>
                       <button 
                         onClick={() => { setModrinthProjectType("shader"); setShowCurseForge(true); }}
-                        className="px-2.5 py-1 rounded bg-[#f55e1d]/15 text-[#ff7537] hover:bg-[#f55e1d]/25 border border-[#f55e1d]/30 text-xs font-semibold flex items-center gap-1 transition-colors"
+                        className="px-2.5 py-1 rounded bg-primary/15 text-primary-hover hover:bg-primary/25 border border-primary/30 text-xs font-semibold flex items-center gap-1 transition-colors"
                       >
                         <Plus size={13} /> CurseForge
                       </button>
                     </div>
                   </div>
 
-                  <div className="bg-[#130d0a] border border-[#271b14] rounded-md overflow-hidden min-h-[90px]">
+                  <div className="bg-background border border-card rounded-md overflow-hidden min-h-[90px]">
                     {loadingResources ? (
                       <div className="flex justify-center items-center h-24">
-                        <Loader2 className="animate-spin text-[#ff7537]" size={20} />
+                        <Loader2 className="animate-spin text-primary-hover" size={20} />
                       </div>
                     ) : installedShaders.length === 0 ? (
-                      <div className="flex justify-center items-center h-24 text-[#8e7a6d] text-xs flex-col gap-1.5 font-mono">
-                        <Palette size={20} className="opacity-30 text-[#ff7537]" />
+                      <div className="flex justify-center items-center h-24 text-muted text-xs flex-col gap-1.5 font-mono">
+                        <Palette size={20} className="opacity-30 text-primary-hover" />
                         <span>Шейдерпаки не установлены</span>
                       </div>
                     ) : (
                       <div className="divide-y divide-[#271b14]">
                         {installedShaders.map((shader, i) => (
-                          <div key={i} className="p-3 flex items-center justify-between group hover:bg-[#1c140f] transition-colors">
+                          <div key={i} className="p-3 flex items-center justify-between group hover:bg-card transition-colors">
                             <div className="flex items-center gap-3">
-                              <div className="w-8 h-8 bg-[#221813] border border-[#38261c] rounded flex items-center justify-center text-[#ff7537]">
+                              <div className="w-8 h-8 bg-card border border-border rounded flex items-center justify-center text-primary-hover">
                                 <Palette size={15} />
                               </div>
                               <div>
                                 <div className="text-xs font-medium text-white font-mono">{shader.filename}</div>
-                                <div className="text-[10px] text-[#8e7a6d] font-mono">{(shader.size / 1024 / 1024).toFixed(2)} МБ</div>
+                                <div className="text-[10px] text-muted font-mono">{(shader.size / 1024 / 1024).toFixed(2)} МБ</div>
                               </div>
                             </div>
                             <button 
@@ -1021,17 +985,17 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
             {activeTab === "settings" && (
               <div className="flex flex-col gap-5">
                 {/* General Settings */}
-                <div className="bg-[#18120e] border border-[#2e2018] rounded-lg p-5">
+                <div className="bg-background border border-card-hover rounded-lg p-5">
                   <h4 className="text-sm font-bold text-white mb-3 flex items-center gap-2">
-                    <Sliders size={16} className="text-[#ff7537]" />
+                    <Sliders size={16} className="text-primary-hover" />
                     <span>Основные параметры</span>
                   </h4>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs text-[#8e7a6d] mb-1.5 font-mono">Название сборки</label>
+                      <label className="block text-xs text-muted mb-1.5 font-mono">Название сборки</label>
                       <input 
                         type="text" 
-                        className="w-full bg-[#120d0a] border border-[#38261c] focus:border-[#f55e1d] rounded-md px-3.5 py-2 text-xs text-white outline-none transition-colors" 
+                        className="w-full bg-background border border-border focus:border-primary rounded-md px-3.5 py-2 text-xs text-white outline-none transition-colors"
                         value={instanceName}
                         onChange={(e) => {
                           const val = e.target.value;
@@ -1052,20 +1016,20 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                 </div>
 
                 {/* Memory Settings */}
-                <div className="bg-[#18120e] border border-[#2e2018] rounded-lg p-5">
+                <div className="bg-background border border-card-hover rounded-lg p-5">
                   <div className="flex items-center justify-between mb-3">
                     <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                      <Cpu size={16} className="text-[#ff7537]" />
+                      <Cpu size={16} className="text-primary-hover" />
                       <span>Выделение оперативной памяти (RAM)</span>
                     </h4>
-                    <span className="text-[11px] text-[#ff7537] font-mono font-bold">
+                    <span className="text-[11px] text-primary-hover font-mono font-bold">
                       {maxMemory ? `${(maxMemory / 1024).toFixed(1)} ГБ` : "По умолчанию"}
                     </span>
                   </div>
 
                   {/* Preset Pills */}
                   <div className="flex flex-wrap items-center gap-2 mb-4">
-                    <span className="text-xs text-[#8e7a6d] mr-1">Быстрый выбор:</span>
+                    <span className="text-xs text-muted mr-1">Быстрый выбор:</span>
                     {[2048, 4096, 6144, 8192, 10240, 12288].map((ram) => (
                       <button
                         key={ram}
@@ -1076,8 +1040,8 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                         }}
                         className={`px-2.5 py-1 rounded text-xs font-mono font-bold transition-all border ${
                           maxMemory === ram
-                            ? "bg-[#f55e1d]/20 text-[#ff7537] border-[#f55e1d]/60 shadow-[0_0_8px_rgba(245,94,29,0.25)]"
-                            : "bg-[#120d0a] text-[#a69284] border-[#38261c] hover:border-[#f55e1d]/40 hover:text-white"
+                            ? "bg-primary/20 text-primary-hover border-primary/60 shadow-[0_0_8px_rgb(var(--color-primary-rgb)_/_0.25)]"
+                            : "bg-background text-muted border-border hover:border-primary/40 hover:text-white"
                         }`}
                       >
                         {ram / 1024} ГБ
@@ -1087,11 +1051,11 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs text-[#8e7a6d] mb-1 font-mono">Минимум памяти (МБ)</label>
+                      <label className="block text-xs text-muted mb-1 font-mono">Минимум памяти (МБ)</label>
                       <input 
                         type="number" 
                         placeholder="Например, 2048"
-                        className="w-full bg-[#120d0a] border border-[#38261c] focus:border-[#f55e1d] rounded-md px-3.5 py-2 text-xs text-white outline-none transition-colors" 
+                        className="w-full bg-background border border-border focus:border-primary rounded-md px-3.5 py-2 text-xs text-white outline-none transition-colors"
                         value={minMemory || ""}
                         onChange={(e) => {
                           const val = e.target.value ? parseInt(e.target.value) : null;
@@ -1101,11 +1065,11 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-[#8e7a6d] mb-1 font-mono">Максимум памяти (МБ)</label>
+                      <label className="block text-xs text-muted mb-1 font-mono">Максимум памяти (МБ)</label>
                       <input 
                         type="number" 
                         placeholder="Например, 8192"
-                        className="w-full bg-[#120d0a] border border-[#38261c] focus:border-[#f55e1d] rounded-md px-3.5 py-2 text-xs text-white outline-none transition-colors" 
+                        className="w-full bg-background border border-border focus:border-primary rounded-md px-3.5 py-2 text-xs text-white outline-none transition-colors"
                         value={maxMemory || ""}
                         onChange={(e) => {
                           const val = e.target.value ? parseInt(e.target.value) : null;
@@ -1118,18 +1082,18 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                 </div>
 
                 {/* Java & Advanced Settings */}
-                <div className="bg-[#18120e] border border-[#2e2018] rounded-lg p-5">
+                <div className="bg-background border border-card-hover rounded-lg p-5">
                   <h4 className="text-sm font-bold text-white mb-3 flex items-center gap-2">
-                    <HardDrive size={16} className="text-[#ff7537]" />
+                    <HardDrive size={16} className="text-primary-hover" />
                     <span>Параметры Java & Разрешение окна</span>
                   </h4>
                   <div className="space-y-4">
                     <div>
-                      <label className="block text-xs text-[#8e7a6d] mb-1 font-mono">Путь к Java runtime (опционально)</label>
+                      <label className="block text-xs text-muted mb-1 font-mono">Путь к Java runtime (опционально)</label>
                       <input 
                         type="text" 
                         placeholder="Автоматическое определение лаунчером"
-                        className="w-full bg-[#120d0a] border border-[#38261c] focus:border-[#f55e1d] rounded-md px-3.5 py-2 text-xs text-white outline-none transition-colors" 
+                        className="w-full bg-background border border-border focus:border-primary rounded-md px-3.5 py-2 text-xs text-white outline-none transition-colors"
                         value={javaPath}
                         onChange={(e) => {
                           setJavaPath(e.target.value);
@@ -1139,11 +1103,11 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                     </div>
 
                     <div>
-                      <label className="block text-xs text-[#8e7a6d] mb-1 font-mono">JVM Аргументы запуска</label>
+                      <label className="block text-xs text-muted mb-1 font-mono">JVM Аргументы запуска</label>
                       <input 
                         type="text" 
                         placeholder="-XX:+UseG1GC -XX:+ParallelRefProcEnabled ..."
-                        className="w-full bg-[#120d0a] border border-[#38261c] focus:border-[#f55e1d] rounded-md px-3.5 py-2 text-xs text-white outline-none transition-colors font-mono" 
+                        className="w-full bg-background border border-border focus:border-primary rounded-md px-3.5 py-2 text-xs text-white outline-none transition-colors font-mono"
                         value={jvmArgs}
                         onChange={(e) => {
                           setJvmArgs(e.target.value);
@@ -1153,12 +1117,12 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                     </div>
 
                     <div>
-                      <label className="block text-xs text-[#8e7a6d] mb-1 font-mono">Разрешение игрового окна (Ширина × Высота)</label>
+                      <label className="block text-xs text-muted mb-1 font-mono">Разрешение игрового окна (Ширина × Высота)</label>
                       <div className="flex items-center gap-3">
                         <input 
                           type="number" 
                           placeholder="854"
-                          className="w-32 bg-[#120d0a] border border-[#38261c] focus:border-[#f55e1d] rounded-md px-3 py-2 text-xs text-white outline-none font-mono" 
+                          className="w-32 bg-background border border-border focus:border-primary rounded-md px-3 py-2 text-xs text-white outline-none font-mono"
                           value={windowWidth || ""}
                           onChange={(e) => {
                             const val = e.target.value ? parseInt(e.target.value) : null;
@@ -1166,11 +1130,11 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                             persistSettings({ windowWidth: val });
                           }}
                         />
-                        <span className="text-[#8e7a6d] font-mono">×</span>
+                        <span className="text-muted font-mono">×</span>
                         <input 
                           type="number" 
                           placeholder="480"
-                          className="w-32 bg-[#120d0a] border border-[#38261c] focus:border-[#f55e1d] rounded-md px-3 py-2 text-xs text-white outline-none font-mono" 
+                          className="w-32 bg-background border border-border focus:border-primary rounded-md px-3 py-2 text-xs text-white outline-none font-mono"
                           value={windowHeight || ""}
                           onChange={(e) => {
                             const val = e.target.value ? parseInt(e.target.value) : null;
@@ -1188,29 +1152,29 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
             {/* === TAB 4: DIAGNOSTICS === */}
             {activeTab === "diagnostics" && (
               <div className="flex flex-col gap-5">
-                <div className="flex items-center justify-between gap-4 bg-[#18120e] p-4 rounded-lg border border-[#2e2018]">
+                <div className="flex items-center justify-between gap-4 bg-background p-4 rounded-lg border border-card-hover">
                   <div>
                     <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                      <Stethoscope size={16} className="text-[#ff7537]" />
+                      <Stethoscope size={16} className="text-primary-hover" />
                       <span>Диагностика инстанса и окружения</span>
                     </h4>
-                    <p className="text-xs text-[#8e7a6d] mt-0.5">
+                    <p className="text-xs text-muted mt-0.5">
                       Автоматическая проверка целостности файлов, совместимости Java и доступных ресурсов
                     </p>
                   </div>
                   <button
                     onClick={runDiagnostics}
                     disabled={loadingDiagnostics}
-                    className="px-3.5 py-2 rounded-md bg-[#221813] hover:bg-[#2b1f18] text-[#c7b5a8] hover:text-white border border-[#38271e] text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50"
+                    className="px-3.5 py-2 rounded-md bg-card hover:bg-card-hover text-muted hover:text-white border border-border text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50"
                   >
-                    {loadingDiagnostics ? <Loader2 size={14} className="animate-spin text-[#ff7537]" /> : <RefreshCw size={14} />}
+                    {loadingDiagnostics ? <Loader2 size={14} className="animate-spin text-primary-hover" /> : <RefreshCw size={14} />}
                     <span>{loadingDiagnostics ? "Проверка..." : "Запустить анализ"}</span>
                   </button>
                 </div>
 
                 {loadingDiagnostics && !diagnosticReport ? (
-                  <div className="flex flex-col items-center justify-center py-16 text-[#8e7a6d] gap-3">
-                    <Loader2 className="animate-spin text-[#ff7537]" size={28} />
+                  <div className="flex flex-col items-center justify-center py-16 text-muted gap-3">
+                    <Loader2 className="animate-spin text-primary-hover" size={28} />
                     <span className="text-xs font-mono">{t("instance_manager.diagnostics_loading")}</span>
                   </div>
                 ) : diagnosticReport ? (
@@ -1228,7 +1192,7 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                           <StatusIcon size={19} className="shrink-0 mt-0.5" />
                           <div className="min-w-0 flex-1">
                             <div className="text-xs font-bold font-mono tracking-wide">{item.label}</div>
-                            <div className="text-xs text-[#a69284] mt-1 break-words leading-relaxed font-sans">{item.details}</div>
+                            <div className="text-xs text-muted mt-1 break-words leading-relaxed font-sans">{item.details}</div>
                             {item.fix && (
                               <div className="text-xs text-amber-300/90 mt-2 p-2 rounded bg-amber-500/10 border border-amber-500/20 font-mono">
                                 💡 Совет: {item.fix}
@@ -1240,7 +1204,7 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                     })}
                   </div>
                 ) : (
-                  <div className="text-center py-12 text-[#8e7a6d] text-xs font-mono">
+                  <div className="text-center py-12 text-muted text-xs font-mono">
                     Нажмите «Запустить анализ» для проверки сборки
                   </div>
                 )}
@@ -1251,12 +1215,12 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
             {activeTab === "multiplayer" && (
               <div className="flex flex-col gap-6">
                 {/* Intro Card */}
-                <div className="bg-[#18120e] border border-[#2e2018] rounded-lg p-5">
+                <div className="bg-background border border-card-hover rounded-lg p-5">
                   <h4 className="text-base font-bold text-white mb-1.5 flex items-center gap-2">
-                    <Globe className="text-[#ff7537]" size={18} />
+                    <Globe className="text-primary-hover" size={18} />
                     <span>Играйте с друзьями без белого IP и покупки хостинга</span>
                   </h4>
-                  <p className="text-xs text-[#a69284] leading-relaxed">
+                  <p className="text-xs text-muted leading-relaxed">
                     Выберите удобный способ создания сетевой игры прямо из одиночного мира. 
                     Оба решения работают в 1 клик без сложной настройки роутера и проброса портов.
                   </p>
@@ -1265,8 +1229,8 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                 {/* Mod Cards Grid */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                   {/* Card 1: e4mc */}
-                  <div className={`bg-[#18120e] border rounded-lg p-5 flex flex-col justify-between transition-all ${
-                    isE4mcInstalled ? "border-emerald-500/40 bg-emerald-500/5" : "border-[#2e2018]"
+                  <div className={`bg-background border rounded-lg p-5 flex flex-col justify-between transition-all ${
+                    isE4mcInstalled ? "border-emerald-500/40 bg-emerald-500/5" : "border-card-hover"
                   }`}>
                     <div>
                       <div className="flex items-center justify-between mb-3">
@@ -1276,7 +1240,7 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                           </div>
                           <div>
                             <h5 className="font-bold text-white text-sm">e4mc</h5>
-                            <span className="text-[11px] text-[#8e7a6d] font-mono">Публичный веб-прокси</span>
+                            <span className="text-[11px] text-muted font-mono">Публичный веб-прокси</span>
                           </div>
                         </div>
                         <span className="px-2 py-0.5 text-[10px] uppercase font-bold tracking-wider bg-[#1bd96a]/15 text-[#1bd96a] border border-[#1bd96a]/30 rounded">
@@ -1284,12 +1248,12 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                         </span>
                       </div>
 
-                      <p className="text-xs text-[#a69284] mb-4 leading-relaxed">
-                        Генерирует временную веб-ссылку (<code className="text-[#ff7537] font-mono">*.e4mc.link</code>). 
+                      <p className="text-xs text-muted mb-4 leading-relaxed">
+                        Генерирует временную веб-ссылку (<code className="text-primary-hover font-mono">*.e4mc.link</code>).
                         Друзьям не нужны сторонние программы — они просто подключаются по ссылке как к обычному серверу.
                       </p>
 
-                      <ul className="text-xs text-[#a69284] space-y-1.5 mb-5 font-mono">
+                      <ul className="text-xs text-muted space-y-1.5 mb-5 font-mono">
                         <li className="flex items-center gap-2">
                           <span className="w-1.5 h-1.5 bg-[#1bd96a] rounded-full"></span>
                           <span>Работает со всеми лаунчерами</span>
@@ -1301,7 +1265,7 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                       </ul>
                     </div>
 
-                    <div className="pt-3 border-t border-[#302219] flex items-center justify-between gap-3">
+                    <div className="pt-3 border-t border-card-hover flex items-center justify-between gap-3">
                       {isE4mcInstalled ? (
                         <>
                           <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold">
@@ -1333,8 +1297,8 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                   </div>
 
                   {/* Card 2: e4steam */}
-                  <div className={`bg-[#18120e] border rounded-lg p-5 flex flex-col justify-between transition-all ${
-                    isE4steamInstalled ? "border-[#66c0f4]/40 bg-[#66c0f4]/5" : "border-[#2e2018]"
+                  <div className={`bg-background border rounded-lg p-5 flex flex-col justify-between transition-all ${
+                    isE4steamInstalled ? "border-[#66c0f4]/40 bg-[#66c0f4]/5" : "border-card-hover"
                   }`}>
                     <div>
                       <div className="flex items-center justify-between mb-3">
@@ -1344,7 +1308,7 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                           </div>
                           <div>
                             <h5 className="font-bold text-white text-sm">e4steam</h5>
-                            <span className="text-[11px] text-[#8e7a6d] font-mono">Steam P2P Relay</span>
+                            <span className="text-[11px] text-muted font-mono">Steam P2P Relay</span>
                           </div>
                         </div>
                         <span className="px-2 py-0.5 text-[10px] uppercase font-bold tracking-wider bg-[#66c0f4]/15 text-[#66c0f4] border border-[#66c0f4]/30 rounded">
@@ -1352,11 +1316,11 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                         </span>
                       </div>
 
-                      <p className="text-xs text-[#a69284] mb-4 leading-relaxed">
+                      <p className="text-xs text-muted mb-4 leading-relaxed">
                         Форк e4mc на основе защищенной сети Valve Steam. Позволяет подключаться через Steam Overlay (Shift+Tab) и приглашать друзей из списка контактов Steam.
                       </p>
 
-                      <ul className="text-xs text-[#a69284] space-y-1.5 mb-5 font-mono">
+                      <ul className="text-xs text-muted space-y-1.5 mb-5 font-mono">
                         <li className="flex items-center gap-2">
                           <span className="w-1.5 h-1.5 bg-[#66c0f4] rounded-full"></span>
                           <span>Приглашения через Shift+Tab в Steam</span>
@@ -1368,7 +1332,7 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                       </ul>
                     </div>
 
-                    <div className="pt-3 border-t border-[#302219] flex items-center justify-between gap-3">
+                    <div className="pt-3 border-t border-card-hover flex items-center justify-between gap-3">
                       {isE4steamInstalled ? (
                         <>
                           <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold">
@@ -1401,12 +1365,12 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                 </div>
 
                 {/* Instructions */}
-                <div className="bg-[#18120e] border border-[#2e2018] rounded-lg p-5">
-                  <h5 className="font-bold text-white text-xs mb-3 font-mono uppercase tracking-wider text-[#ff7537]">
+                <div className="bg-background border border-card-hover rounded-lg p-5">
+                  <h5 className="font-bold text-white text-xs mb-3 font-mono uppercase tracking-wider text-primary-hover">
                     Инструкция по подключению:
                   </h5>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-[#a69284]">
-                    <div className="bg-[#120d0a] p-3.5 rounded border border-[#271b14] space-y-2">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-muted">
+                    <div className="bg-background p-3.5 rounded border border-card space-y-2">
                       <div className="font-bold text-[#1bd96a] flex items-center gap-1.5 text-xs font-mono">
                         <Globe size={14} /> Для e4mc:
                       </div>
@@ -1414,12 +1378,12 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                         <li>Установите мод <strong>e4mc</strong> кнопкой выше.</li>
                         <li>Зайдите в свой одиночный мир.</li>
                         <li>Нажмите <strong>Esc</strong> &rarr; <strong>«Открыть для сети»</strong>.</li>
-                        <li>Скопируйте ссылку <code className="text-[#ff7537] bg-black/40 px-1 rounded">*.e4mc.link</code> из чата.</li>
+                        <li>Скопируйте ссылку <code className="text-primary-hover bg-black/40 px-1 rounded">*.e4mc.link</code> из чата.</li>
                         <li>Друзья вводят ссылку в «Сетевая игра» &rarr; «Прямое подключение».</li>
                       </ol>
                     </div>
 
-                    <div className="bg-[#120d0a] p-3.5 rounded border border-[#271b14] space-y-2">
+                    <div className="bg-background p-3.5 rounded border border-card space-y-2">
                       <div className="font-bold text-[#66c0f4] flex items-center gap-1.5 text-xs font-mono">
                         <Gamepad2 size={14} /> Для e4steam:
                       </div>
@@ -1446,7 +1410,7 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
           onClick={() => setShowConfirmDelete(false)}
         >
           <div 
-            className="bg-[#1a130f] border border-red-500/40 rounded-xl w-[420px] overflow-hidden shadow-[0_0_50px_rgba(239,68,68,0.2)]" 
+            className="bg-card border border-red-500/40 rounded-xl w-[420px] overflow-hidden shadow-[0_0_50px_rgba(239,68,68,0.2)]"
             onClick={e => e.stopPropagation()}
           >
             <div className="p-6">
@@ -1459,7 +1423,7 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
                   <h3 className="font-bold text-base text-white">Удаление сборки</h3>
                 </div>
               </div>
-              <p className="text-[#a69284] text-xs leading-relaxed mb-6 font-sans">
+              <p className="text-muted text-xs leading-relaxed mb-6 font-sans">
                 Вы уверены, что хотите полностью удалить профиль <span className="text-white font-bold">{instance.name}</span>? 
                 Все моды, миры и локальные конфигурации будут безвозвратно стёрты.
               </p>
@@ -1467,7 +1431,7 @@ export default function InstanceManagerModal({ instance, initialTab = "mods", on
               <div className="flex justify-end gap-2.5">
                 <button 
                   onClick={() => setShowConfirmDelete(false)}
-                  className="px-4 py-2 rounded-lg text-xs font-medium text-[#a69284] hover:text-white bg-[#221813] hover:bg-[#2b1f18] border border-[#38271e] transition-colors"
+                  className="px-4 py-2 rounded-lg text-xs font-medium text-muted hover:text-white bg-card hover:bg-card-hover border border-border transition-colors"
                 >
                   Отмена
                 </button>

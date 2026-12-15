@@ -1,3 +1,4 @@
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { useState } from "react";
 import { Download, X, Sparkles, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
 import { toast } from "./Toast";
@@ -17,6 +18,10 @@ export default function UpdateModal({ updateInfo, onClose }: UpdateModalProps) {
 
   const handleInstall = async () => {
     if (!updateInfo.download_url) {
+      if (updateInfo.html_url.startsWith("https://github.com/t1m0nch1k/RedPanda-Launcher/releases/")) {
+        await openUrl(updateInfo.html_url).catch(error => toast.error(String(error)));
+        return;
+      }
       const err = "Ссылка для скачивания обновления не найдена.";
       setErrorMessage(err);
       toast.error(err);
@@ -56,14 +61,14 @@ export default function UpdateModal({ updateInfo, onClose }: UpdateModalProps) {
         {/* Header */}
         <div className="deck-modal-header">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-[#291b14] border border-[#f55e1d]/40 rounded flex items-center justify-center text-primary shrink-0 shadow-[0_0_12px_rgba(245,94,29,0.2)]">
-              <Sparkles size={20} className="text-[#f55e1d]" />
+            <div className="w-10 h-10 bg-card-hover border border-primary/40 rounded flex items-center justify-center text-primary shrink-0 shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.2)]">
+              <Sparkles size={20} className="text-primary" />
             </div>
             <div>
               <span className="deck-modal-eyebrow">REDPANDA / АВТООБНОВЛЕНИЕ</span>
               <h2 className="deck-modal-title">Доступно обновление RedPanda</h2>
-              <p className="text-xs text-[#a69284] font-mono mt-0.5">
-                Текущая: <span className="text-white/60">v{updateInfo.current_version}</span> ➔ Новая: <span className="text-[#f55e1d] font-bold">v{updateInfo.latest_version}</span>
+              <p className="text-xs text-muted font-mono mt-0.5">
+                Текущая: <span className="text-white/60">v{updateInfo.current_version}</span> ➔ Новая: <span className="text-primary font-bold">v{updateInfo.latest_version}</span>
               </p>
             </div>
           </div>
@@ -78,32 +83,32 @@ export default function UpdateModal({ updateInfo, onClose }: UpdateModalProps) {
         </div>
 
         {/* Body / Release Notes */}
-        <div className="p-5 flex flex-col gap-4 max-h-[50vh] overflow-y-auto bg-[#17120e]">
-          <div className="text-xs font-mono font-bold text-[#a69284] uppercase tracking-wider flex items-center justify-between">
+        <div className="p-5 flex flex-col gap-4 max-h-[50vh] overflow-y-auto bg-background">
+          <div className="text-xs font-mono font-bold text-muted uppercase tracking-wider flex items-center justify-between">
             <span className="flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#f55e1d]" /> Что нового:
+              <span className="w-1.5 h-1.5 rounded-full bg-primary" /> Что нового:
             </span>
             {formattedSize && (
-              <span className="text-[#8c786c] font-normal lowercase">Размер: {formattedSize}</span>
+              <span className="text-muted font-normal lowercase">Размер: {formattedSize}</span>
             )}
           </div>
-          <div className="bg-[#120e0c] border border-[#33241b] rounded p-4 text-xs font-mono text-[#f5ece5] whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto custom-scrollbar">
+          <div className="bg-background border border-border rounded p-4 text-xs font-mono text-text whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto custom-scrollbar">
             {updateInfo.release_notes || "Список изменений отсутствует."}
           </div>
 
           {isDownloading && (
-            <div className="p-3 bg-[#1e1713] border border-[#f55e1d]/40 rounded text-xs font-mono flex flex-col gap-2">
-              <div className="flex items-center justify-between text-[#f5ece5]">
+            <div className="p-3 bg-card border border-primary/40 rounded text-xs font-mono flex flex-col gap-2">
+              <div className="flex items-center justify-between text-text">
                 <span className="flex items-center gap-2">
-                  <Loader2 size={15} className="animate-spin text-[#f55e1d]" />
+                  <Loader2 size={15} className="animate-spin text-primary" />
                   <span>Загрузка обновления напрямую...</span>
                 </span>
-                {formattedSize && <span className="text-[#a69284]">{formattedSize}</span>}
+                {formattedSize && <span className="text-muted">{formattedSize}</span>}
               </div>
-              <div className="w-full bg-[#120e0c] h-1.5 rounded-full overflow-hidden">
-                <div className="bg-[#f55e1d] h-full w-full animate-pulse" />
+              <div className="w-full bg-background h-1.5 rounded-full overflow-hidden">
+                <div className="bg-primary h-full w-full animate-pulse" />
               </div>
-              <div className="text-[10px] text-[#8c786c]">
+              <div className="text-[10px] text-muted">
                 Файл обновления скачивается внутри приложения и будет запущен автоматически без перехода в браузер.
               </div>
             </div>
@@ -129,15 +134,15 @@ export default function UpdateModal({ updateInfo, onClose }: UpdateModalProps) {
 
         {/* Footer actions */}
         <div className="deck-modal-footer">
-          <div className="text-xs text-[#a69284] font-mono">
-            {updateInfo.asset_name || `RedPanda_Setup_v${updateInfo.latest_version}.exe`}
+          <div className="text-xs text-muted font-mono">
+            {updateInfo.asset_name || `RedPanda_Setup_${updateInfo.latest_version}.exe`}
           </div>
 
           <div className="flex items-center gap-2">
             <button
               onClick={onClose}
               disabled={isDownloading}
-              className="px-4 py-1.5 rounded border border-[#382921] bg-[#201813] hover:bg-[#2b2019] text-xs font-mono text-[#a69284] hover:text-white transition-colors disabled:opacity-40"
+              className="px-4 py-1.5 rounded border border-border bg-card hover:bg-card-hover text-xs font-mono text-muted hover:text-white transition-colors disabled:opacity-40"
             >
               Позже
             </button>
@@ -159,7 +164,7 @@ export default function UpdateModal({ updateInfo, onClose }: UpdateModalProps) {
               ) : (
                 <>
                   <Download size={14} />
-                  Обновить сейчас
+                  {updateInfo.download_url ? "Обновить сейчас" : "Открыть релиз на GitHub"}
                 </>
               )}
             </button>

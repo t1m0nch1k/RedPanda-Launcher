@@ -136,7 +136,8 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
   };
 
   // Preview properties calculation
-  const currentAccent = settings.accent_color || "#F55E1D";
+  const presetAccent = THEMES.find((theme) => theme.id === (settings.theme || "dark"))?.previewAccent ?? "#F55E1D";
+  const currentAccent = settings.accent_color || presetAccent;
   const currentTheme = THEMES.find(t => t.id === (settings.theme || "dark")) || THEMES[0];
   const isCustomTheme = settings.theme === "custom";
 
@@ -174,11 +175,11 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
     <div className="flex flex-col gap-6">
 
       {/* TOP ACTION TOOLBAR & QUICK TOOLS */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-[#130f0c] border border-[#2d2018] rounded">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-background border border-card-hover rounded">
         <div className="flex items-center gap-2 flex-wrap">
           <button
             onClick={handleRandomize}
-            className="px-3 py-1.5 bg-gradient-to-r from-amber-600/30 to-orange-600/30 hover:from-amber-600/50 hover:to-orange-600/50 text-amber-300 border border-amber-500/40 text-xs font-bold font-mono rounded flex items-center gap-1.5 transition-all shadow-[0_0_10px_rgba(245,158,11,0.15)]"
+            className="px-3 py-1.5 bg-gradient-to-r from-primary/30 to-primary-hover/30 hover:from-primary/50 hover:to-primary-hover/50 text-primary-hover border border-primary/40 text-xs font-bold font-mono rounded flex items-center gap-1.5 transition-all"
             title="Случайно подобрать гармоничное оформление"
           >
             <Dices size={14} className="animate-pulse" />
@@ -187,7 +188,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
 
           <button
             onClick={handleExport}
-            className="px-3 py-1.5 bg-[#1f1712] hover:bg-[#2c2018] text-[#c9b7aa] hover:text-white border border-[#3b2a1f] text-xs font-bold font-mono rounded flex items-center gap-1.5 transition-all"
+            className="px-3 py-1.5 bg-card hover:bg-card-hover text-muted hover:text-white border border-border text-xs font-bold font-mono rounded flex items-center gap-1.5 transition-all"
             title="Скопировать текущие параметры в JSON для передачи другу"
           >
             <Share2 size={13} />
@@ -199,7 +200,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
               playUiClick("click");
               setIsImportModalOpen(true);
             }}
-            className="px-3 py-1.5 bg-[#1f1712] hover:bg-[#2c2018] text-[#c9b7aa] hover:text-white border border-[#3b2a1f] text-xs font-bold font-mono rounded flex items-center gap-1.5 transition-all"
+            className="px-3 py-1.5 bg-card hover:bg-card-hover text-muted hover:text-white border border-border text-xs font-bold font-mono rounded flex items-center gap-1.5 transition-all"
             title="Импортировать параметры темы из JSON"
           >
             <Download size={13} />
@@ -209,7 +210,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
 
         <button
           onClick={handleResetToDefault}
-          className="text-xs text-[#8c7769] hover:text-[#f55e1d] flex items-center gap-1.5 font-mono transition-colors"
+          className="text-xs text-muted hover:text-primary flex items-center gap-1.5 font-mono transition-colors"
           title="Сбросить всё к заводским настройкам"
         >
           <RotateCcw size={13} />
@@ -218,7 +219,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
       </div>
 
       {/* LIVE MINI PREVIEW CANVAS */}
-      <div className="bg-[#120e0b] border border-[#2d2018] rounded p-4 relative overflow-hidden">
+      <div className="bg-background border border-card-hover rounded p-4 relative overflow-hidden">
         <div className="flex items-center justify-between mb-2.5">
           <div className="flex items-center gap-2">
             <Eye size={14} className="text-primary" />
@@ -367,7 +368,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
       </div>
 
       {/* SUB-TABS NAVIGATION BAR */}
-      <div className="flex items-center border-b border-[#33241b] gap-2 pb-1 overflow-x-auto">
+      <div className="flex items-center border-b border-border gap-2 pb-1 overflow-x-auto">
         <button
           onClick={() => {
             playUiClick("tab");
@@ -452,12 +453,12 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                     key={th.id}
                     onClick={() => {
                       playUiClick("click");
-                      updateSetting("theme", th.id);
+                      updateSettingsBatch({ theme: th.id, ...(th.id === "custom" ? {} : { accent_color: th.previewAccent }) });
                     }}
                     className={`p-3 brutalist-border text-left flex flex-col gap-2 transition-all relative overflow-hidden group ${
                       isActive
-                        ? "bg-[#251b15] border-primary shadow-[0_0_15px_rgba(245,94,29,0.25)] ring-1 ring-primary"
-                        : "bg-[#18120e] hover:bg-[#201712] hover:border-[#4d3a2f]"
+                        ? "bg-card border-primary shadow-[0_0_15px_rgb(var(--color-primary-rgb)_/_0.25)] ring-1 ring-primary"
+                        : "bg-background hover:bg-card hover:border-[color:var(--rp-border-highlight)]"
                     }`}
                   >
                     <div className="flex items-center justify-between">
@@ -495,7 +496,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
 
           {/* Custom Theme Color Builder (Shown when theme is "custom") */}
           {settings.theme === "custom" && (
-            <section className="bg-[#1b1410] border border-primary/50 p-4 rounded flex flex-col gap-4 shadow-[0_0_15px_rgba(245,94,29,0.15)]">
+            <section className="bg-card border border-primary/50 p-4 rounded flex flex-col gap-4 shadow-[0_0_15px_rgb(var(--color-primary-rgb)_/_0.15)]">
               <div>
                 <h4 className="text-xs font-bold text-primary uppercase tracking-wider flex items-center gap-2">
                   <Palette size={15} /> Конструктор своей темы
@@ -507,7 +508,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* Background color */}
-                <div className="p-3 bg-[#130f0c] border border-[#33241b] rounded flex items-center justify-between">
+                <div className="p-3 bg-background border border-border rounded flex items-center justify-between">
                   <div>
                     <div className="text-xs font-bold text-white">Основной фон</div>
                     <div className="text-[10px] text-muted font-mono">Цвет задней плоскости</div>
@@ -524,13 +525,13 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                       maxLength={7}
                       value={settings.custom_theme_bg || "#14110f"}
                       onChange={(e) => updateSetting("custom_theme_bg", e.target.value)}
-                      className="w-16 bg-[#1f1712] border border-[#3b2a1f] px-1.5 py-1 text-[11px] font-mono text-white text-center rounded uppercase"
+                      className="w-16 bg-card border border-border px-1.5 py-1 text-[11px] font-mono text-white text-center rounded uppercase"
                     />
                   </div>
                 </div>
 
                 {/* Card / Panel color */}
-                <div className="p-3 bg-[#130f0c] border border-[#33241b] rounded flex items-center justify-between">
+                <div className="p-3 bg-background border border-border rounded flex items-center justify-between">
                   <div>
                     <div className="text-xs font-bold text-white">Карточки и панели</div>
                     <div className="text-[10px] text-muted font-mono">Сайдбары и блоки сборок</div>
@@ -547,13 +548,13 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                       maxLength={7}
                       value={settings.custom_theme_card || "#1c1511"}
                       onChange={(e) => updateSetting("custom_theme_card", e.target.value)}
-                      className="w-16 bg-[#1f1712] border border-[#3b2a1f] px-1.5 py-1 text-[11px] font-mono text-white text-center rounded uppercase"
+                      className="w-16 bg-card border border-border px-1.5 py-1 text-[11px] font-mono text-white text-center rounded uppercase"
                     />
                   </div>
                 </div>
 
                 {/* Border color */}
-                <div className="p-3 bg-[#130f0c] border border-[#33241b] rounded flex items-center justify-between">
+                <div className="p-3 bg-background border border-border rounded flex items-center justify-between">
                   <div>
                     <div className="text-xs font-bold text-white">Рамки и линии</div>
                     <div className="text-[10px] text-muted font-mono">Контуры и разделители</div>
@@ -570,13 +571,13 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                       maxLength={7}
                       value={settings.custom_theme_border || "#382921"}
                       onChange={(e) => updateSetting("custom_theme_border", e.target.value)}
-                      className="w-16 bg-[#1f1712] border border-[#3b2a1f] px-1.5 py-1 text-[11px] font-mono text-white text-center rounded uppercase"
+                      className="w-16 bg-card border border-border px-1.5 py-1 text-[11px] font-mono text-white text-center rounded uppercase"
                     />
                   </div>
                 </div>
 
                 {/* Text color */}
-                <div className="p-3 bg-[#130f0c] border border-[#33241b] rounded flex items-center justify-between">
+                <div className="p-3 bg-background border border-border rounded flex items-center justify-between">
                   <div>
                     <div className="text-xs font-bold text-white">Цвет текста</div>
                     <div className="text-[10px] text-muted font-mono">Шрифты и надписи</div>
@@ -593,7 +594,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                       maxLength={7}
                       value={settings.custom_theme_text || "#f5ece5"}
                       onChange={(e) => updateSetting("custom_theme_text", e.target.value)}
-                      className="w-16 bg-[#1f1712] border border-[#3b2a1f] px-1.5 py-1 text-[11px] font-mono text-white text-center rounded uppercase"
+                      className="w-16 bg-card border border-border px-1.5 py-1 text-[11px] font-mono text-white text-center rounded uppercase"
                     />
                   </div>
                 </div>
@@ -601,7 +602,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
             </section>
           )}
 
-          <hr className="border-[#2d2018]" />
+          <hr className="border-card-hover" />
 
           {/* Accent Color Palette & Custom Picker */}
           <section>
@@ -614,11 +615,11 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
               </p>
             </div>
 
-            <div className="bg-[#18120e] border border-[#2d2018] p-4 rounded flex flex-col gap-4">
+            <div className="bg-background border border-card-hover p-4 rounded flex flex-col gap-4">
               {/* Presets Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
                 {ACCENT_COLORS.map((preset) => {
-                  const isCurrent = (settings.accent_color || "#F55E1D").toLowerCase() === preset.color.toLowerCase();
+                  const isCurrent = currentAccent.toLowerCase() === preset.color.toLowerCase();
                   return (
                     <button
                       key={preset.color}
@@ -642,21 +643,21 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
               </div>
 
               {/* Custom Color Input & Reset */}
-              <div className="flex items-center justify-between pt-3 border-t border-[#2d2018] flex-wrap gap-3">
+              <div className="flex items-center justify-between pt-3 border-t border-card-hover flex-wrap gap-3">
                 <div className="flex items-center gap-3">
                   <span className="text-xs text-muted font-medium">Произвольный цвет (HEX):</span>
-                  <div className="flex items-center gap-2 px-2.5 py-1.5 border border-[#3b2a1f] bg-[#120e0b] rounded">
+                  <div className="flex items-center gap-2 px-2.5 py-1.5 border border-border bg-background rounded">
                     <input
                       type="color"
                       id="custom_accent_color"
-                      value={settings.accent_color || "#F55E1D"}
+                      value={currentAccent}
                       onChange={(e) => updateSetting("accent_color", e.target.value)}
                       className="w-6 h-6 border-0 bg-transparent cursor-pointer rounded p-0"
                     />
                     <input
                       type="text"
                       maxLength={7}
-                      value={settings.accent_color || "#F55E1D"}
+                      value={currentAccent}
                       onChange={(e) => {
                         const val = e.target.value;
                         if (val.startsWith("#") && (val.length === 4 || val.length === 7)) {
@@ -671,7 +672,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                 <button
                   onClick={() => {
                     playUiClick("click");
-                    updateSetting("accent_color", "#F55E1D");
+                    updateSetting("accent_color", presetAccent);
                   }}
                   className="text-xs text-muted hover:text-primary transition-colors flex items-center gap-1 font-mono"
                   title="Вернуть стандартный RedPanda Orange"
@@ -682,12 +683,12 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
             </div>
           </section>
 
-          <hr className="border-[#2d2018]" />
+          <hr className="border-card-hover" />
 
           {/* Glow Intensity and Button Style */}
           <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Glow Intensity */}
-            <div className="bg-[#18120e] border border-[#2d2018] p-4 rounded flex flex-col gap-3">
+            <div className="bg-background border border-card-hover p-4 rounded flex flex-col gap-3">
               <div>
                 <h5 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
                   <Sparkles size={14} className="text-primary" /> Интенсивность неонового свечения
@@ -710,7 +711,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                       className={`p-2.5 rounded text-left border transition-all ${
                         isActive
                           ? "text-white shadow"
-                          : "bg-[#130e0b] border-[#2d2018] text-muted hover:text-white"
+                          : "bg-background border-card-hover text-muted hover:text-white"
                       }`}
                       style={
                         isActive
@@ -731,7 +732,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
             </div>
 
             {/* Button Style */}
-            <div className="bg-[#18120e] border border-[#2d2018] p-4 rounded flex flex-col gap-3">
+            <div className="bg-background border border-card-hover p-4 rounded flex flex-col gap-3">
               <div>
                 <h5 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
                   <Layers size={14} className="text-primary" /> Стиль главных кнопок
@@ -754,7 +755,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                       className={`p-2.5 rounded text-left border transition-all ${
                         isActive
                           ? "text-white shadow"
-                          : "bg-[#130e0b] border-[#2d2018] text-muted hover:text-white"
+                          : "bg-background border-card-hover text-muted hover:text-white"
                       }`}
                       style={
                         isActive
@@ -802,8 +803,8 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                 }}
                 className={`p-3 rounded border text-left flex flex-col gap-2 transition-all relative overflow-hidden ${
                   !settings.custom_bg_path
-                    ? "bg-[#251b15] border-primary shadow-[0_0_12px_rgba(245,94,29,0.2)] ring-1 ring-primary"
-                    : "bg-[#18120e] border-[#2d2018] hover:bg-[#201712]"
+                    ? "bg-card border-primary shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.2)] ring-1 ring-primary"
+                    : "bg-background border-card-hover hover:bg-card"
                 }`}
               >
                 {!settings.custom_bg_path && (
@@ -811,7 +812,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                     <Check size={14} />
                   </span>
                 )}
-                <div className="w-full h-16 rounded bg-[#120e0b] border border-[#2d2018] flex items-center justify-center text-muted font-mono text-[10px]">
+                <div className="w-full h-16 rounded bg-background border border-card-hover flex items-center justify-center text-muted font-mono text-[10px]">
                   Стандартный
                 </div>
                 <div>
@@ -839,8 +840,8 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                     }}
                     className={`p-3 rounded border text-left flex flex-col gap-2 transition-all relative overflow-hidden group ${
                       isActive
-                        ? "bg-[#251b15] border-primary shadow-[0_0_12px_rgba(245,94,29,0.2)] ring-1 ring-primary"
-                        : "bg-[#18120e] border-[#2d2018] hover:bg-[#201712]"
+                        ? "bg-card border-primary shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.2)] ring-1 ring-primary"
+                        : "bg-background border-card-hover hover:bg-card"
                     }`}
                   >
                     {isActive && (
@@ -851,7 +852,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
 
                     {/* Preview box */}
                     <div 
-                      className="w-full h-16 rounded bg-cover bg-center border border-[#2d2018] transition-transform group-hover:scale-102"
+                      className="w-full h-16 rounded bg-cover bg-center border border-card-hover transition-transform group-hover:scale-102"
                       style={
                         wp.url.startsWith("gradient:")
                           ? { background: wp.url.replace("gradient:", "") }
@@ -873,10 +874,10 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
             </div>
           </section>
 
-          <hr className="border-[#2d2018]" />
+          <hr className="border-card-hover" />
 
           {/* Custom Image Upload & File Controls */}
-          <section className="bg-[#18120e] border border-[#2d2018] p-4 rounded flex flex-col gap-4">
+          <section className="bg-background border border-card-hover p-4 rounded flex flex-col gap-4">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div>
                 <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
@@ -902,7 +903,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                       playUiClick("click");
                       updateSetting("custom_bg_path", "");
                     }}
-                    className="p-1.5 border border-[#3b2a1f] text-muted hover:text-red-400 hover:border-red-400 rounded transition-colors"
+                    className="p-1.5 border border-border text-muted hover:text-red-400 hover:border-red-400 rounded transition-colors"
                     title="Сбросить фон на стандартный"
                   >
                     <Trash2 size={14} />
@@ -913,7 +914,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
 
             {/* Sliders: Opacity, Blur, Dim */}
             {settings.custom_bg_path && (
-              <div className="flex flex-col gap-4 pt-4 border-t border-[#2d2018]">
+              <div className="flex flex-col gap-4 pt-4 border-t border-card-hover">
                 {/* Opacity */}
                 <div>
                   <div className="flex justify-between items-center text-xs font-semibold mb-1.5">
@@ -927,7 +928,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                     min="10" max="100" step="5"
                     value={settings.custom_bg_opacity ?? 50}
                     onChange={(e) => updateSetting("custom_bg_opacity", parseInt(e.target.value))}
-                    className="w-full accent-primary h-2 bg-[#120e0b] rounded cursor-pointer"
+                    className="w-full accent-primary h-2 bg-background rounded cursor-pointer"
                   />
                 </div>
 
@@ -944,7 +945,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                     min="0" max="25" step="1"
                     value={settings.custom_bg_blur ?? 0}
                     onChange={(e) => updateSetting("custom_bg_blur", parseInt(e.target.value))}
-                    className="w-full accent-primary h-2 bg-[#120e0b] rounded cursor-pointer"
+                    className="w-full accent-primary h-2 bg-background rounded cursor-pointer"
                   />
                 </div>
 
@@ -961,14 +962,14 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                     min="0" max="90" step="5"
                     value={settings.custom_bg_dim ?? 0}
                     onChange={(e) => updateSetting("custom_bg_dim", parseInt(e.target.value))}
-                    className="w-full accent-primary h-2 bg-[#120e0b] rounded cursor-pointer"
+                    className="w-full accent-primary h-2 bg-background rounded cursor-pointer"
                   />
                 </div>
               </div>
             )}
           </section>
 
-          <hr className="border-[#2d2018]" />
+          <hr className="border-card-hover" />
 
           {/* Atmospheric Background Effects */}
           <section>
@@ -993,8 +994,8 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                     }}
                     className={`p-3 rounded border text-left transition-all ${
                       isActive
-                        ? "bg-[#251b15] border-primary text-white shadow ring-1 ring-primary"
-                        : "bg-[#18120e] border-[#2d2018] text-muted hover:text-white hover:bg-[#201712]"
+                        ? "bg-card border-primary text-white shadow ring-1 ring-primary"
+                        : "bg-background border-card-hover text-muted hover:text-white hover:bg-card"
                     }`}
                   >
                     <div className="text-xs font-bold">{opt.name}</div>
@@ -1035,8 +1036,8 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                     }}
                     className={`p-3 rounded border text-left transition-all ${
                       isActive
-                        ? "bg-[#251b15] border-primary text-white shadow ring-1 ring-primary"
-                        : "bg-[#18120e] border-[#2d2018] text-muted hover:text-white hover:bg-[#201712]"
+                        ? "bg-card border-primary text-white shadow ring-1 ring-primary"
+                        : "bg-background border-card-hover text-muted hover:text-white hover:bg-card"
                     }`}
                   >
                     <div className="flex items-center justify-between">
@@ -1052,7 +1053,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
 
           {/* Mascot Custom Quote & Animation */}
           {settings.mascot_mode !== "hidden" && (
-            <section className="bg-[#18120e] border border-[#2d2018] p-4 rounded flex flex-col gap-4">
+            <section className="bg-background border border-card-hover p-4 rounded flex flex-col gap-4">
               {settings.mascot_mode === "full" && (
                 <div>
                   <label className="text-xs font-bold text-white uppercase tracking-wider block mb-1">
@@ -1068,11 +1069,11 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                       value={settings.mascot_quote || "Больше, чем просто игра"}
                       onChange={(e) => updateSetting("mascot_quote", e.target.value)}
                       placeholder="Напишите свой девиз или статус..."
-                      className="flex-1 bg-[#120e0b] border border-[#3b2a1f] px-3 py-2 text-xs text-white rounded focus:outline-none focus:border-primary font-mono"
+                      className="flex-1 bg-background border border-border px-3 py-2 text-xs text-white rounded focus:outline-none focus:border-primary font-mono"
                     />
                     <button
                       onClick={() => updateSetting("mascot_quote", "Больше, чем просто игра")}
-                      className="px-3 py-2 text-xs text-muted hover:text-white border border-[#3b2a1f] bg-[#120e0b] rounded font-mono"
+                      className="px-3 py-2 text-xs text-muted hover:text-white border border-border bg-background rounded font-mono"
                       title="Сбросить на стандартную фразу"
                     >
                       Сброс
@@ -1082,7 +1083,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
               )}
 
               {/* Floating Bounce Animation Toggle */}
-              <div className="flex items-center justify-between pt-2 border-t border-[#2d2018]">
+              <div className="flex items-center justify-between pt-2 border-t border-card-hover">
                 <div>
                   <div className="text-xs font-bold text-white">Анимация плавного парения (Bounce)</div>
                   <div className="text-[10px] text-muted">Маскот мягко покачивается и дышит</div>
@@ -1097,13 +1098,13 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                     }}
                     className="sr-only peer"
                   />
-                  <div className="w-11 h-6 bg-[#261d17] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
+                  <div className="w-11 h-6 bg-card peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
                 </label>
               </div>
             </section>
           )}
 
-          <hr className="border-[#2d2018]" />
+          <hr className="border-card-hover" />
 
           {/* Mascot Poses & Custom Avatar Upload */}
           <section>
@@ -1131,8 +1132,8 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                     }}
                     className={`p-3 rounded border flex flex-col items-center text-center gap-2 transition-all relative group ${
                       isActive
-                        ? "bg-[#251b15] border-primary shadow-[0_0_12px_rgba(245,94,29,0.2)] ring-1 ring-primary"
-                        : "bg-[#18120e] border-[#2d2018] hover:bg-[#201712]"
+                        ? "bg-card border-primary shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.2)] ring-1 ring-primary"
+                        : "bg-background border-card-hover hover:bg-card"
                     }`}
                   >
                     {isActive && (
@@ -1161,8 +1162,8 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
               <div
                 className={`p-3 rounded border flex flex-col items-center text-center justify-between gap-2 transition-all relative ${
                   settings.custom_mascot_path
-                    ? "bg-[#251b15] border-primary shadow-[0_0_12px_rgba(245,94,29,0.2)] ring-1 ring-primary"
-                    : "bg-[#18120e] border-[#2d2018] hover:bg-[#201712]"
+                    ? "bg-card border-primary shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.2)] ring-1 ring-primary"
+                    : "bg-background border-card-hover hover:bg-card"
                 }`}
               >
                 {settings.custom_mascot_path && (
@@ -1178,7 +1179,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                     className="w-12 h-12 object-contain rounded drop-shadow"
                   />
                 ) : (
-                  <div className="w-12 h-12 rounded bg-[#120e0b] border border-[#2d2018] flex items-center justify-center text-muted">
+                  <div className="w-12 h-12 rounded bg-background border border-card-hover flex items-center justify-center text-muted">
                     <Upload size={20} />
                   </div>
                 )}
@@ -1208,7 +1209,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                           mascot_preset: "clasped"
                         });
                       }}
-                      className="p-1 border border-[#3b2a1f] text-muted hover:text-red-400 hover:border-red-400 rounded transition-colors"
+                      className="p-1 border border-border text-muted hover:text-red-400 hover:border-red-400 rounded transition-colors"
                       title="Сбросить аватар"
                     >
                       <Trash2 size={12} />
@@ -1249,8 +1250,8 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                     }}
                     className={`p-3.5 border text-left flex flex-col justify-between gap-3 transition-all ${
                       isActive
-                        ? "bg-[#251b15] border-primary text-white shadow ring-1 ring-primary"
-                        : "bg-[#18120e] border-[#2d2018] text-muted hover:text-white hover:bg-[#201712]"
+                        ? "bg-card border-primary text-white shadow ring-1 ring-primary"
+                        : "bg-background border-card-hover text-muted hover:text-white hover:bg-card"
                     }`}
                     style={{ borderRadius: opt.value }}
                   >
@@ -1272,7 +1273,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
             </div>
           </section>
 
-          <hr className="border-[#2d2018]" />
+          <hr className="border-card-hover" />
 
           {/* Glassmorphism / Transparency */}
           <section>
@@ -1297,8 +1298,8 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                     }}
                     className={`p-3 rounded border text-left transition-all ${
                       isActive
-                        ? "bg-[#251b15] border-primary text-white shadow ring-1 ring-primary"
-                        : "bg-[#18120e] border-[#2d2018] text-muted hover:text-white hover:bg-[#201712]"
+                        ? "bg-card border-primary text-white shadow ring-1 ring-primary"
+                        : "bg-background border-card-hover text-muted hover:text-white hover:bg-card"
                     }`}
                   >
                     <div className="flex items-center justify-between">
@@ -1312,7 +1313,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
             </div>
           </section>
 
-          <hr className="border-[#2d2018]" />
+          <hr className="border-card-hover" />
 
           {/* Font Family Selection */}
           <section>
@@ -1337,8 +1338,8 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                     }}
                     className={`p-3 rounded border text-left transition-all ${
                       isActive
-                        ? "bg-[#251b15] border-primary text-white shadow ring-1 ring-primary"
-                        : "bg-[#18120e] border-[#2d2018] text-muted hover:text-white hover:bg-[#201712]"
+                        ? "bg-card border-primary text-white shadow ring-1 ring-primary"
+                        : "bg-background border-card-hover text-muted hover:text-white hover:bg-card"
                     }`}
                   >
                     <div className="flex items-center justify-between">
@@ -1352,10 +1353,10 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
             </div>
           </section>
 
-          <hr className="border-[#2d2018]" />
+          <hr className="border-card-hover" />
 
           {/* Procedural Sound Effects Engine */}
-          <section className="bg-[#18120e] border border-[#2d2018] p-4 rounded flex flex-col gap-4">
+          <section className="bg-background border border-card-hover p-4 rounded flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <div>
                 <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
@@ -1380,13 +1381,13 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                   }}
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-[#261d17] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
+                <div className="w-11 h-6 bg-card peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
               </label>
             </div>
 
             {/* Volume slider & Test button */}
             {settings.sound_effects && (
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-3 border-t border-[#2d2018]">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-3 border-t border-card-hover">
                 <div className="flex-1 w-full sm:max-w-xs">
                   <div className="flex justify-between items-center text-xs font-semibold mb-1.5">
                     <span className="text-muted">Громкость звуков:</span>
@@ -1397,13 +1398,13 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
                     min="10" max="100" step="5"
                     value={settings.sound_volume ?? 70}
                     onChange={(e) => updateSetting("sound_volume", parseInt(e.target.value))}
-                    className="w-full accent-primary h-2 bg-[#120e0b] rounded cursor-pointer"
+                    className="w-full accent-primary h-2 bg-background rounded cursor-pointer"
                   />
                 </div>
 
                 <button
                   onClick={() => playUiClick("chime")}
-                  className="px-3 py-1.5 border border-[#3b2a1f] bg-[#120e0b] hover:bg-[#201813] text-xs font-bold text-white rounded flex items-center gap-1.5 font-mono transition-colors"
+                  className="px-3 py-1.5 border border-border bg-background hover:bg-card text-xs font-bold text-white rounded flex items-center gap-1.5 font-mono transition-colors"
                 >
                   <Volume2 size={13} className="text-primary" /> Прослушать звук
                 </button>
@@ -1417,7 +1418,7 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
       {/* IMPORT JSON MODAL */}
       {isImportModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-150">
-          <div className="bg-[#1b1511] border border-primary/60 p-5 rounded max-w-lg w-full flex flex-col gap-4 shadow-2xl">
+          <div className="bg-card border border-primary/60 p-5 rounded max-w-lg w-full flex flex-col gap-4 shadow-2xl">
             <div>
               <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
                 <Download size={16} className="text-primary" /> Импорт темы RedPanda
@@ -1432,16 +1433,16 @@ export default function CustomizationTab({ settings, updateSetting, updateSettin
               value={importJsonText}
               onChange={(e) => setImportJsonText(e.target.value)}
               placeholder='{\n  "app": "RedPanda Launcher",\n  "theme": "cyberpunk",\n  "accent_color": "#00F0FF",\n  ...\n}'
-              className="w-full bg-[#120e0b] border border-[#382921] rounded p-2.5 text-xs text-white font-mono focus:outline-none focus:border-primary resize-none custom-scrollbar"
+              className="w-full bg-background border border-border rounded p-2.5 text-xs text-white font-mono focus:outline-none focus:border-primary resize-none custom-scrollbar"
             />
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#382921]">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
               <button
                 onClick={() => {
                   playUiClick("click");
                   setIsImportModalOpen(false);
                 }}
-                className="px-3 py-1.5 bg-[#251c17] hover:bg-[#33261f] text-muted hover:text-white text-xs font-bold rounded"
+                className="px-3 py-1.5 bg-card hover:bg-border text-muted hover:text-white text-xs font-bold rounded"
               >
                 Отмена
               </button>

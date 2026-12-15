@@ -414,6 +414,7 @@ pub async fn install_custom_skin_loader_if_missing(
     game_version: &str,
     loader_type: &str,
     game_dir: &Path,
+    preparing_launch: bool,
 ) -> Result<(), String> {
     if has_skin_loader(game_dir)? {
         return Ok(());
@@ -436,7 +437,7 @@ pub async fn install_custom_skin_loader_if_missing(
         "mod".into(),
     )
     .await?;
-    super::content::install::execute(app.clone(), plan.id).await?;
+    super::content::install::execute_plan(app.clone(), plan.id, preparing_launch).await?;
     Ok(())
 }
 
@@ -446,6 +447,7 @@ pub async fn ensure_modded_skin_support(
     account_type: &str,
     account_id: &str,
     username: &str,
+    preparing_launch: bool,
 ) -> Result<(), String> {
     let instances = crate::instances::get_instances(app.clone()).await?;
     let instance = match instances.into_iter().find(|i| i.id == instance_id) {
@@ -472,20 +474,22 @@ pub async fn ensure_modded_skin_support(
         return Ok(());
     }
 
-    if let Err(e) = install_custom_skin_loader_if_missing(
-        app.clone(),
-        instance_id,
-        &instance.game_version,
-        &instance.loader_type,
-        &game_dir,
-    )
-    .await
-    {
-        log::warn!(
-            "Could not auto-install CustomSkinLoader for {}: {}",
+    if !has_skin_loader(&game_dir)? {
+        use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+        if !app.dialog().message(format!(
+            "Установить CustomSkinLoader и зависимости в сборку «{}» для отображения скинов? При отказе игра запустится без установки мода.", instance.name
+        )).buttons(MessageDialogButtons::YesNo).blocking_show() {
+            return Ok(());
+        }
+        install_custom_skin_loader_if_missing(
+            app.clone(),
             instance_id,
-            e
-        );
+            &instance.game_version,
+            &instance.loader_type,
+            &game_dir,
+            preparing_launch,
+        )
+        .await?;
     }
 
     let csl_dir = crate::security::safe_join(&game_dir, "CustomSkinLoader")?;
@@ -493,13 +497,7 @@ pub async fn ensure_modded_skin_support(
     let config_path = crate::security::safe_join(&csl_dir, "CustomSkinLoader.json")?;
 
     let mut config: serde_json::Value = if config_path.exists() {
-        crate::storage::read_json_with_backup(&config_path).unwrap_or_else(|_| {
-            serde_json::json!({
-                "enable": true,
-                "enableCache": true,
-                "loadlist": []
-            })
-        })
+        crate::storage::read_json_with_backup(&config_path)?
     } else {
         serde_json::json!({
             "enable": true,
@@ -508,18 +506,13 @@ pub async fn ensure_modded_skin_support(
         })
     };
 
-    if !config.is_object() {
-        config = serde_json::json!({
-            "enable": true,
-            "enableCache": true,
-            "loadlist": []
-        });
+    if !config.is_object() || config.get("loadlist").is_some_and(|list| !list.is_array()) {
+        return Err("Некорректная конфигурация CustomSkinLoader".into());
     }
-
-    config["enable"] = serde_json::json!(true);
-    config["enableCache"] = serde_json::json!(true);
-
-    if config.get("loadlist").is_none() || !config["loadlist"].is_array() {
+    if config["enable"] == false {
+        return Ok(());
+    }
+    if config.get("loadlist").is_none() {
         config["loadlist"] = serde_json::json!([]);
     }
 
@@ -594,10 +587,10 @@ pub async fn ensure_modded_skin_support(
         }));
     }
 
-    let _ = crate::storage::atomic_write(
+    crate::storage::atomic_write(
         &config_path,
         &serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?,
-    );
+    )?;
 
     Ok(())
 }
@@ -696,6 +689,7 @@ pub async fn apply(
             &instance.game_version,
             &instance.loader_type,
             &game_dir,
+            false,
         )
         .await?;
         let skin_path = crate::security::safe_join(

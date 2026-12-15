@@ -169,7 +169,7 @@ export default function CrashModal({
                   </span>
                 )}
               </div>
-              <p className="text-xs text-[#a69284] mt-0.5 font-mono">
+              <p className="text-xs text-muted mt-0.5 font-mono">
                 Автоматическая диагностика сборок RedPanda проанализировала журнал игры.
               </p>
             </div>
@@ -244,12 +244,12 @@ export default function CrashModal({
 
         {/* Logs Explorer Area */}
         {/* Logs Explorer Area */}
-        <div className="flex-1 p-4 sm:p-5 overflow-hidden flex flex-col bg-[#140f0c] gap-3">
+        <div className="flex-1 p-4 sm:p-5 overflow-hidden flex flex-col bg-background gap-3">
           {/* Filter Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-3">
-              <span className="text-xs text-[#a69284] font-mono font-bold flex items-center gap-1.5">
-                <Terminal size={14} className="text-[#f55e1d]" /> Журнал консоли ({filteredLogs.length})
+              <span className="text-xs text-muted font-mono font-bold flex items-center gap-1.5">
+                <Terminal size={14} className="text-primary" /> Журнал консоли ({filteredLogs.length})
               </span>
               <div className="deck-segment-bar">
                 <button
@@ -268,18 +268,18 @@ export default function CrashModal({
             </div>
 
             <div className="relative flex-1 max-w-xs">
-              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#78675c]" />
+              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
               <input
                 type="text"
                 placeholder="Поиск в логах..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-8 pr-3 py-1 bg-[#120e0c] border border-[#382921] focus:border-[#f55e1d] rounded text-xs text-white placeholder-[#78675c] focus:outline-none font-mono"
+                className="w-full pl-8 pr-3 py-1 bg-background border border-border focus:border-primary rounded text-xs text-white placeholder-muted focus:outline-none font-mono"
               />
               {searchQuery && (
                 <button
                   onClick={() => setSearchQuery("")}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[#78675c] hover:text-white"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-white"
                 >
                   <X size={12} />
                 </button>
@@ -288,9 +288,9 @@ export default function CrashModal({
           </div>
 
           {/* Console Text Window */}
-          <div className="flex-1 bg-[#0f0b09] border border-[#2b2019] rounded p-3.5 overflow-y-auto font-mono text-[12px] leading-relaxed select-text custom-scrollbar">
+          <div className="flex-1 bg-background border border-card-hover rounded p-3.5 overflow-y-auto font-mono text-[12px] leading-relaxed select-text custom-scrollbar">
             {filteredLogs.length === 0 ? (
-              <div className="text-[#78675c] italic p-4 text-center font-mono">
+              <div className="text-muted italic p-4 text-center font-mono">
                 {logs.length === 0
                   ? "Логов нет. Возможно, игра была прервана до инициализации JVM."
                   : "По вашему запросу строк не найдено."}
@@ -304,7 +304,7 @@ export default function CrashModal({
                       ? "text-red-400 bg-red-950/20" 
                       : /warn/i.test(log.line) 
                         ? "text-amber-300" 
-                        : "text-[#d1c2b6]"
+                        : "text-text"
                   }`}
                 >
                   <span className="opacity-40 select-none mr-2 text-[10px]">
@@ -323,7 +323,7 @@ export default function CrashModal({
             {instanceId && (
               <button
                 onClick={handleOpenFolder}
-                className="px-3 py-1.5 text-xs font-mono rounded border border-[#382921] bg-[#201813] hover:bg-[#2b2019] text-[#a69284] hover:text-white transition-colors flex items-center gap-1.5"
+                className="px-3 py-1.5 text-xs font-mono rounded border border-border bg-card hover:bg-card-hover text-muted hover:text-white transition-colors flex items-center gap-1.5"
               >
                 <Folder size={14} /> Папка сборки
               </button>
@@ -333,7 +333,7 @@ export default function CrashModal({
           <div className="flex items-center gap-3">
             <button 
               onClick={handleCopyLogs}
-              className="px-4 py-1.5 text-xs font-mono font-bold border border-[#382921] bg-[#201813] hover:bg-[#2b2019] text-white rounded flex items-center gap-2 transition-colors"
+              className="px-4 py-1.5 text-xs font-mono font-bold border border-border bg-card hover:bg-card-hover text-white rounded flex items-center gap-2 transition-colors"
             >
               {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
               <span>{copied ? "Скопировано!" : "Копировать логи"}</span>

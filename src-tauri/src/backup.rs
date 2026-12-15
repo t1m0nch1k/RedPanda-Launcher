@@ -6,7 +6,7 @@ use zip::ZipWriter;
 
 pub fn backup_saves(instance_dir: &Path) -> Result<(), String> {
     let saves_dir = instance_dir.join("saves");
-    if !saves_dir.exists() {
+    if !saves_dir.exists() || !contains_world(&saves_dir)? {
         // No saves to backup
         return Ok(());
     }
@@ -22,9 +22,8 @@ pub fn backup_saves(instance_dir: &Path) -> Result<(), String> {
     let zip_filename = format!("saves_{}_{}.zip", timestamp, uuid::Uuid::new_v4());
     let zip_path = backups_dir.join(&zip_filename);
 
-    let temporary_path = backups_dir.join(format!(".{}.tmp", uuid::Uuid::new_v4()));
-    let zip_file =
-        File::create(&temporary_path).map_err(|e| format!("Failed to create zip file: {}", e))?;
+    let temporary = tempfile::NamedTempFile::new_in(&backups_dir).map_err(|e| e.to_string())?;
+    let zip_file = temporary.reopen().map_err(|e| e.to_string())?;
     let mut zip = ZipWriter::new(zip_file);
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
@@ -35,7 +34,14 @@ pub fn backup_saves(instance_dir: &Path) -> Result<(), String> {
 
     zip.finish()
         .map_err(|e| format!("Failed to finish zip: {}", e))?;
-    fs::rename(&temporary_path, &zip_path).map_err(|e| format!("Failed to publish backup: {e}"))?;
+    {
+        let mut archive = zip::ZipArchive::new(temporary.reopen().map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        validate_backup(&mut archive)?;
+    }
+    temporary
+        .persist_noclobber(zip_path)
+        .map_err(|e| e.to_string())?;
     rotate_backups(&backups_dir, 5)?;
 
     Ok(())
@@ -54,6 +60,12 @@ fn add_dir_to_zip(
     for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let path = entry.path();
+        if entry.file_type().map_err(|e| e.to_string())?.is_symlink() {
+            return Err("Ссылка в каталоге сохранений".into());
+        }
+        if entry.file_name() == "session.lock" {
+            continue;
+        }
 
         let name = path
             .strip_prefix(root)
@@ -83,7 +95,12 @@ fn rotate_backups(backups_dir: &Path, keep: usize) -> Result<(), String> {
         .flatten()
         .filter_map(|entry| {
             let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("zip") {
+            let name = path.file_stem()?.to_str()?;
+            let (_, id) = name.rsplit_once('_')?;
+            if !name.starts_with("saves_")
+                || uuid::Uuid::parse_str(id).is_err()
+                || path.extension().and_then(|e| e.to_str()) != Some("zip")
+            {
                 return None;
             }
             let modified = entry.metadata().ok()?.modified().ok()?;
@@ -104,18 +121,27 @@ pub async fn list_backups(instance_id: String) -> Result<Vec<String>, String> {
     if !backups.exists() {
         return Ok(Vec::new());
     }
-    let mut result = fs::read_dir(backups)
-        .map_err(|e| e.to_string())?
-        .flatten()
-        .filter_map(|entry| {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("zip") {
-                Some(path.file_name()?.to_string_lossy().into_owned())
-            } else {
-                None
+    let mut result = Vec::new();
+    for prefix in ["", "worlds/"] {
+        let folder = backups.join(prefix);
+        if !folder.is_dir() {
+            continue;
+        }
+        for entry in fs::read_dir(folder).map_err(|error| error.to_string())? {
+            let entry = entry.map_err(|error| error.to_string())?;
+            if entry
+                .file_type()
+                .map_err(|error| error.to_string())?
+                .is_file()
+                && entry
+                    .path()
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+            {
+                result.push(format!("{prefix}{}", entry.file_name().to_string_lossy()));
             }
-        })
-        .collect::<Vec<_>>();
+        }
+    }
     result.sort();
     Ok(result)
 }
@@ -126,17 +152,80 @@ pub async fn restore_backup(
     instance_id: String,
     filename: String,
 ) -> Result<(), String> {
-    if crate::runstate::is_instance_running(&app, &instance_id) {
-        return Err(crate::runstate::BUSY_INSTANCE_MESSAGE.to_string());
-    }
+    let _reservation = crate::runstate::reserve_launch(&app, &instance_id)?;
     let instance = crate::security::instance_dir(&instance_id)?;
-    let filename = crate::security::validate_filename(&filename)?;
+    let name = filename.strip_prefix("worlds/").unwrap_or(&filename);
+    crate::security::validate_filename(name)?;
     let backup = crate::security::safe_join(&instance.join("backups"), &filename)?;
     if !backup.exists() {
         return Err("Резервная копия не найдена".to_string());
     }
-    let file = File::open(&backup).map_err(|e| e.to_string())?;
+    restore_archive(&instance, &backup)
+}
+
+fn restore_archive(instance: &Path, backup: &Path) -> Result<(), String> {
+    let file = File::open(backup).map_err(|e| e.to_string())?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+    validate_backup(&mut archive)?;
+    let staging = tempfile::Builder::new()
+        .prefix("redpanda-restore-")
+        .tempdir_in(instance)
+        .map_err(|e| e.to_string())?;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
+        let relative = entry.enclosed_name().ok_or("Небезопасный путь в backup")?;
+        let target = crate::security::safe_join(staging.path(), &relative.to_string_lossy())?;
+        if entry.is_dir() {
+            fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+        } else {
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            let mut output = File::create(target).map_err(|e| e.to_string())?;
+            std::io::copy(&mut entry, &mut output).map_err(|e| e.to_string())?;
+        }
+    }
+    if !contains_world(staging.path())? {
+        return Err("В резервной копии нет миров".into());
+    }
+    let saves = instance.join("saves");
+    fs::create_dir_all(&saves).map_err(|error| error.to_string())?;
+    let mut restored: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut sources = Vec::new();
+    for entry in fs::read_dir(staging.path()).map_err(|error| error.to_string())? {
+        let path = entry.map_err(|error| error.to_string())?.path();
+        if path.is_dir() && path.join("level.dat").is_file() {
+            crate::engine::worlds::parse_level_dat(&path.join("level.dat"))?;
+            sources.push(path);
+        }
+    }
+    for source in sources {
+        let name = source
+            .file_name()
+            .ok_or("Нет имени мира")?
+            .to_string_lossy();
+        let mut destination = saves.join(name.as_ref());
+        let mut index = 1;
+        while destination.exists() {
+            destination = saves.join(format!("{name} ({index})"));
+            index += 1;
+        }
+        if let Err(error) = fs::rename(&source, &destination) {
+            for (original, published) in restored.into_iter().rev() {
+                if let Err(rollback) = fs::rename(published, original) {
+                    return Err(format!(
+                        "Восстановлена часть миров. Ошибка отката: {rollback}"
+                    ));
+                }
+            }
+            return Err(format!("Ошибка восстановления: {error}"));
+        }
+        restored.push((source, destination));
+    }
+    Ok(())
+}
+
+fn validate_backup(archive: &mut zip::ZipArchive<File>) -> Result<(), String> {
     if archive.len() > 10_000 {
         return Err("Backup contains too many files".to_string());
     }
@@ -153,37 +242,58 @@ pub async fn restore_backup(
             return Err("Backup contains suspicious compression".to_string());
         }
     }
-    let staging = tempfile::Builder::new()
-        .prefix("redpanda-restore-")
-        .tempdir_in(&instance)
-        .map_err(|e| e.to_string())?;
-    for index in 0..archive.len() {
-        let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
-        let relative = entry.enclosed_name().ok_or("Небезопасный путь в backup")?;
-        let target = crate::security::safe_join(staging.path(), &relative.to_string_lossy())?;
-        if entry.is_dir() {
-            fs::create_dir_all(&target).map_err(|e| e.to_string())?;
-        } else {
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-            }
-            let mut output = File::create(target).map_err(|e| e.to_string())?;
-            std::io::copy(&mut entry, &mut output).map_err(|e| e.to_string())?;
-        }
-    }
-    let saves = instance.join("saves");
-    let old = instance.join(format!(".saves-before-{}", uuid::Uuid::new_v4()));
-    if saves.exists() {
-        fs::rename(&saves, &old).map_err(|e| e.to_string())?;
-    }
-    if let Err(error) = fs::rename(staging.path(), &saves) {
-        if old.exists() {
-            let _ = fs::rename(&old, &saves);
-        }
-        return Err(format!("Не удалось восстановить backup: {error}"));
-    }
-    if old.exists() {
-        let _ = fs::remove_dir_all(old);
-    }
     Ok(())
+}
+
+fn contains_world(saves: &Path) -> Result<bool, String> {
+    for entry in fs::read_dir(saves).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        if entry.file_type().map_err(|e| e.to_string())?.is_dir()
+            && entry.path().join("level.dat").is_file()
+            && crate::engine::worlds::parse_level_dat(&entry.path().join("level.dat")).is_ok()
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_saves_never_rotate_a_world_backup() {
+        let instance = tempfile::tempdir().unwrap();
+        let saves = instance.path().join("saves");
+        let world = saves.join("World");
+        fs::create_dir_all(&world).unwrap();
+        use std::io::Write;
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder
+            .write_all(&crate::engine::worlds::tests::build_synthetic_level_dat())
+            .unwrap();
+        fs::write(world.join("level.dat"), encoder.finish().unwrap()).unwrap();
+        backup_saves(instance.path()).unwrap();
+        let backups = instance.path().join("backups");
+        let original = fs::read_dir(&backups)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+
+        fs::remove_file(world.join("level.dat")).unwrap();
+        fs::remove_dir(&world).unwrap();
+        for _ in 0..6 {
+            backup_saves(instance.path()).unwrap();
+        }
+
+        assert!(original.is_file());
+        fs::create_dir_all(&world).unwrap();
+        fs::write(world.join("level.dat"), b"current").unwrap();
+        restore_archive(instance.path(), &original).unwrap();
+        assert_eq!(fs::read(world.join("level.dat")).unwrap(), b"current");
+        assert!(saves.join("World (1)/level.dat").is_file());
+        assert_eq!(fs::read_dir(backups).unwrap().count(), 1);
+    }
 }

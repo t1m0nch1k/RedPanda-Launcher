@@ -10,7 +10,7 @@ import {
   IconArrowUpRight
 } from "@tabler/icons-react";
 
-const RELEASE_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? "0.3.7";
+const RELEASE_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? "0.3.8";
 const RELEASE_TAG = `v${RELEASE_VERSION}`;
 const INSTALLER_NAME = `RedPanda_Setup_${RELEASE_VERSION}.exe`;
 const DOWNLOAD_URL = `https://github.com/t1m0nch1k/RedPanda-Launcher/releases/download/${RELEASE_TAG}/${INSTALLER_NAME}`;

@@ -676,7 +676,60 @@ fn launcher_user_data_paths(data_dir: &Path, local_data_dir: &Path) -> Vec<PathB
     ]
 }
 
+#[cfg(target_os = "windows")]
+fn ensure_games_stopped(local_data_dir: &Path) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ACCESS_DENIED};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    let path = local_data_dir
+        .join(LAUNCHER_IDENTIFIER)
+        .join("running_games.json");
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(format!("Не удалось проверить запущенные игры: {error}")),
+    };
+    let games: Vec<serde_json::Value> =
+        serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    for game in games {
+        let Some(pid) = game["pid"]
+            .as_u64()
+            .and_then(|pid| u32::try_from(pid).ok())
+            .filter(|pid| *pid != 0)
+        else {
+            continue;
+        };
+        let running = unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                GetLastError() == ERROR_ACCESS_DENIED
+            } else {
+                let mut image = [0u16; 1024];
+                let mut size = image.len() as u32;
+                let queried = QueryFullProcessImageNameW(
+                    handle,
+                    PROCESS_NAME_WIN32,
+                    image.as_mut_ptr(),
+                    &mut size,
+                );
+                CloseHandle(handle);
+                let path = String::from_utf16_lossy(&image[..size as usize]).to_ascii_lowercase();
+                queried == 0 || path.ends_with("\\java.exe") || path.ends_with("\\javaw.exe")
+            }
+        };
+        if running {
+            return Err("Закройте Minecraft перед удалением пользовательских данных".into());
+        }
+    }
+    Ok(())
+}
+
 fn remove_user_data(data_dir: &Path, local_data_dir: &Path) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    ensure_games_stopped(local_data_dir)?;
     for path in launcher_user_data_paths(data_dir, local_data_dir) {
         if let Err(error) = fs::remove_dir_all(&path) {
             if error.kind() != std::io::ErrorKind::NotFound {
@@ -922,6 +975,10 @@ pub fn is_uninstall_mode() -> bool {
 
 #[tauri::command]
 pub fn get_default_install_dir() -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    if let Some(path) = installed_location_from_registry()?.filter(|path| path.is_dir()) {
+        return Ok(path.to_string_lossy().into_owned());
+    }
     let local_data = dirs::data_local_dir().ok_or("Cannot determine local appdata directory")?;
     let path = local_data.join("Programs").join("RedPanda Launcher");
     Ok(path.to_string_lossy().to_string())

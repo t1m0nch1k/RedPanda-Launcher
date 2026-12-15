@@ -46,7 +46,6 @@ interface HomeProps {
   onAccountChange?: (username: string | null, accountId: string | null) => void;
   onOpenLauncherSettings?: () => void;
   onOpenFolder?: () => void;
-  onOpenLogs?: () => void;
   updateInfo?: any;
   onOpenUpdateModal?: () => void;
   mascotSrc?: string;
@@ -98,7 +97,6 @@ export default memo(function Home({
   onAccountChange,
   onOpenLauncherSettings,
   onOpenFolder,
-  onOpenLogs,
   updateInfo,
   onOpenUpdateModal,
   mascotSrc,
@@ -110,6 +108,7 @@ export default memo(function Home({
   const appWindow = getCurrentWindow();
 
   const [instances, setInstances] = useState<Instance[]>([]);
+  const [archivePath, setArchivePath] = useState<string>();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showLibrary, setShowLibrary] = useState(false);
   const [managingInstance, setManagingInstance] = useState<string | null>(null);
@@ -139,11 +138,10 @@ export default memo(function Home({
   const downloadedBytesRef = useRef<number>(0);
   const speedCalcRef = useRef({ lastBytes: 0, lastTime: 0 });
 
-  const gameLogsRef = useRef<{stream: string, line: string}[]>([]);
+  const gameLogsRef = useRef<{ stream: string; line: string; pid: number }[]>([]);
   const [crashLogs, setCrashLogs] = useState<{stream: string, line: string}[]>([]);
   const [crashExitCode, setCrashExitCode] = useState<number | null>(null);
   const [showCrashModal, setShowCrashModal] = useState(false);
-  const [quickServer, setQuickServer] = useState("");
 
   const currentInstance = useMemo(() => instances.find(i => i.id === selectedInstance) || instances[0], [instances, selectedInstance]);
   const managedInstance = instances.find(instance => instance.id === managingInstance);
@@ -296,9 +294,9 @@ export default memo(function Home({
   useEffect(() => {
     let unlisten: any;
     let mrpackUnlisten: any;
+    let backupUnlisten: (() => void) | undefined;
     let dragUnlisten: any;
     let cancelled = false;
-    let batchResetTimer: ReturnType<typeof setTimeout> | null = null;
 
     const setupListener = async () => {
       unlisten = await listen("launcher-event", (event: any) => {
@@ -321,8 +319,9 @@ export default memo(function Home({
 
         if (eventType === "ConsoleOutput") {
           gameLogsRef.current.push({
-            stream: data.stream === "Stderr" ? "Stderr" : "Stdout",
-            line: data.line
+            stream: String(data.stream).toLowerCase() === "stderr" ? "Stderr" : "Stdout",
+            line: data.line,
+            pid: data.pid
           });
           if (gameLogsRef.current.length > 500) {
             gameLogsRef.current.shift();
@@ -335,7 +334,8 @@ export default memo(function Home({
           setDownloadAction("");
           if (data.exit_code !== 0) {
             setCrashExitCode(data.exit_code);
-            setCrashLogs([...gameLogsRef.current]);
+            setCrashLogs(gameLogsRef.current.filter(log => log.pid === data.pid));
+            gameLogsRef.current = gameLogsRef.current.filter(log => log.pid !== data.pid);
             setShowCrashModal(true);
           }
           return;
@@ -413,48 +413,42 @@ export default memo(function Home({
       });
       
       if (cancelled) { unlisten(); return; }
-      mrpackUnlisten = await listen("mrpack-progress", (event: any) => {
-        const payload = event.payload;
-        if (payload) {
-          setIsLaunching(true);
-          setDownloadAction(payload.message);
-          setDownloadTotal(payload.total);
-          setDownloadedBytes(payload.current);
-          setDownloadSpeed(0);
-          
-          if (payload.current >= payload.total && payload.total > 0) {
-            if (batchResetTimer) clearTimeout(batchResetTimer);
-            batchResetTimer = setTimeout(() => {
-              batchResetTimer = null;
-              setIsLaunching(false);
-              setDownloadAction("");
-              void loadInstances();
-            }, 1000);
-          }
-        }
+      backupUnlisten = await listen<string>("world-backup-failed", event => {
+        toast.error(`Не удалось создать резервную копию миров: ${event.payload}`);
       });
-      
+      if (cancelled) { backupUnlisten(); return; }
+      mrpackUnlisten = await listen<string>("modpack-imported", async event => {
+        await loadInstances();
+        onSelectInstance(event.payload);
+      });
       if (cancelled) { mrpackUnlisten(); return; }
       dragUnlisten = await listen("tauri://drag-drop", async (event: any) => {
         const payload = event.payload as any;
         if (payload && payload.paths && payload.paths.length > 0) {
           const path = payload.paths[0];
-          if (path.endsWith(".mrpack")) {
-            setIsLaunching(true);
-            setDownloadAction(t("home.download_action.import_prep"));
-            setDownloadTotal(100);
-            setDownloadedBytes(0);
-            setDownloadSpeed(0);
-            
+          if (/\.(mrpack|zip)$/i.test(path)) {
             try {
-              await invoke("import_mrpack", { path });
-            } catch (e) {
-              console.error("Import failed:", e);
-              toast.error("Ошибка импорта: " + e);
-              setIsLaunching(false);
-              setDownloadAction("");
+              await invoke("import_modpack_archive", { path });
+              toast.success("Сборка успешно импортирована");
+            } catch (error) {
+              const reason = String(error);
+              if (reason === "SELECT_PACK_VERSION") {
+                setArchivePath(path);
+                setShowCreateModal(true);
+              } else if (reason === "RESOURCE_PACK" || reason === "SHADER_PACK") {
+                const instance = currentInstanceRef.current;
+                if (!instance) return toast.error("Сначала выберите сборку");
+                const shader = reason === "SHADER_PACK";
+                const { confirm } = await import("@tauri-apps/plugin-dialog");
+                if (!await confirm('Установить ' + (shader ? 'шейдер' : 'ресурспак') + ' в ' + instance.name + '?')) return;
+                await invoke(shader ? "install_shader_zip" : "install_resourcepack_zip", { id: instance.id, zipPath: path })
+                  .then(() => toast.success("Файл установлен"))
+                  .catch(error => toast.error(String(error)));
+              } else {
+                toast.error("Ошибка импорта: " + reason);
+              }
             }
-          } else if (path.endsWith(".jar")) {
+          } else if (/\.jar$/i.test(path)) {
             const instance = currentInstanceRef.current;
             if (!instance) {
               toast.error("Сначала создайте и выберите сборку.");
@@ -467,42 +461,6 @@ export default memo(function Home({
               console.error(e);
               toast.error("Ошибка установки мода: " + e);
             }
-          } else if (path.endsWith(".zip")) {
-            let isCF = false;
-            try {
-              isCF = await invoke<boolean>("is_curseforge_pack", { path });
-            } catch (e) {
-              console.error("Не удалось определить тип архива:", e);
-              toast.error("Не удалось прочитать архив: " + e);
-              return;
-            }
-            if (isCF) {
-              try {
-                await invoke("import_curseforge_pack", { path });
-              } catch (e) {
-                console.error("Импорт сборки CurseForge не удался:", e);
-                toast.error("Ошибка импорта сборки CurseForge: " + e);
-              }
-              return;
-            }
-            const instance = currentInstanceRef.current;
-            if (!instance) {
-              toast.error("Сначала создайте и выберите сборку.");
-              return;
-            }
-            const isShader = window.confirm("Вы устанавливаете Шейдер? (Нажмите 'ОК' для Шейдера, 'Отмена' для Ресурспака)");
-            try {
-              if (isShader) {
-                await invoke("install_shader_zip", { id: instance.id, zipPath: path });
-                toast.success(`Шейдер успешно установлен в сборку ${instance.name}!`);
-              } else {
-                await invoke("install_resourcepack_zip", { id: instance.id, zipPath: path });
-                toast.success(`Ресурспак успешно установлен в сборку ${instance.name}!`);
-              }
-            } catch (e) {
-              console.error(e);
-              toast.error("Ошибка установки: " + e);
-            }
           }
         }
       });
@@ -511,11 +469,8 @@ export default memo(function Home({
     void setupListener().catch(err => console.error("Failed to set up launcher listeners", err));
     return () => {
       cancelled = true;
-      if (batchResetTimer) {
-        clearTimeout(batchResetTimer);
-        batchResetTimer = null;
-      }
       if (unlisten) unlisten();
+      backupUnlisten?.();
       if (mrpackUnlisten) mrpackUnlisten();
       if (dragUnlisten) dragUnlisten();
     };
@@ -524,6 +479,7 @@ export default memo(function Home({
   // Launch game
   const handleLaunch = async (serverUrl?: string, instanceId = currentInstance?.id) => {
     if (isLaunching || !instanceId) return;
+    gameLogsRef.current = [];
     setIsLaunching(true);
 
     setDownloadAction(t("home.download_action.checking"));
@@ -542,7 +498,7 @@ export default memo(function Home({
         return;
       }
       
-      const targetServer = typeof serverUrl === "string" ? serverUrl : (quickServer.trim() || undefined);
+      const targetServer = serverUrl;
 
       await invoke("launch_game", { 
         accountId: activeAccount.id,
@@ -550,7 +506,6 @@ export default memo(function Home({
         server: targetServer || null
       });
       
-      await invoke("update_instance_played", { id: instanceId });
       loadInstances();
 
     } catch (e) {
@@ -585,7 +540,7 @@ export default memo(function Home({
           {updateInfo?.has_update && (
             <button 
               onClick={() => onOpenUpdateModal?.()}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#f55e1d]/20 border border-[#f55e1d]/40 text-[#f55e1d] text-xs font-mono font-bold animate-pulse"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary/20 border border-primary/40 text-primary text-xs font-mono font-bold animate-pulse"
             >
               <Sparkles size={13} />
               <span>Обновление v{updateInfo.latest_version}</span>
@@ -750,7 +705,7 @@ export default memo(function Home({
               <div className="hub-hero-bottom">
                 <button
                   className="hub-hero-play-btn"
-                  onClick={() => handleLaunch(quickServer || undefined)}
+                  onClick={() => handleLaunch()}
                   disabled={isLaunching || !currentInstance}
                 >
                   {isLaunching ? (
@@ -790,17 +745,17 @@ export default memo(function Home({
 
               {/* In-banner launch progress bar */}
               {isLaunching && (
-                <div className="mt-2 w-full max-w-md bg-[#130d09]/90 border border-[#3d261a] rounded-lg p-2.5 flex flex-col gap-1.5 shadow-xl backdrop-blur-md">
-                  <div className="flex items-center justify-between text-xs font-mono text-[#dcd0c7]">
+                <div className="mt-2 w-full max-w-md bg-[color:color-mix(in_srgb,var(--color-bg)_90%,transparent)] border border-border rounded-lg p-2.5 flex flex-col gap-1.5 shadow-xl backdrop-blur-md">
+                  <div className="flex items-center justify-between text-xs font-mono text-text">
                     <span className="truncate max-w-[260px] font-medium">{downloadAction || "Подготовка к запуску..."}</span>
-                    <span className="text-[#f55e1d] font-bold">
+                    <span className="text-primary font-bold">
                       {downloadSpeed > 0 ? `${(downloadSpeed / 1024 / 1024).toFixed(1)} МБ/с ` : ""}
                       {downloadTotal > 0 ? `(${Math.min(100, Math.round((downloadedBytes / downloadTotal) * 100))}%)` : ""}
                     </span>
                   </div>
-                  <div className="w-full h-1.5 bg-[#0e0906] rounded-full overflow-hidden border border-[#2b1b12]">
+                  <div className="w-full h-1.5 bg-background rounded-full overflow-hidden border border-card-hover">
                     <div 
-                      className="h-full bg-gradient-to-r from-[#f55e1d] to-[#ff854d] transition-all duration-200 rounded-full shadow-[0_0_8px_rgba(245,94,29,0.7)]"
+                      className="h-full bg-gradient-to-r from-primary to-primary-hover transition-all duration-200 rounded-full shadow-[0_0_8px_rgb(var(--color-primary-rgb)_/_0.7)]"
                       style={{ width: downloadTotal > 0 ? `${Math.min(100, (downloadedBytes / downloadTotal) * 100)}%` : "100%" }}
                     />
                   </div>
@@ -906,7 +861,7 @@ export default memo(function Home({
               ))}
 
               {recentInstances.length === 0 && (
-                <div className="p-4 text-center text-xs text-[#8c7769]">
+                <div className="p-4 text-center text-xs text-muted">
                   История запусков пока пуста
                 </div>
               )}
@@ -1008,7 +963,7 @@ export default memo(function Home({
             >
               <GitBranch size={14} />
             </button>
-            <span className="ml-auto text-[10px] font-mono text-[#8c7769]">
+            <span className="ml-auto text-[10px] font-mono text-muted">
               v{packageInfo.version}
             </span>
           </div>
@@ -1063,8 +1018,10 @@ export default memo(function Home({
       {showCreateModal && (
         <Suspense fallback={null}>
           <CreateInstanceModal
-            onClose={() => setShowCreateModal(false)}
+            initialArchive={archivePath}
+            onClose={() => { setArchivePath(undefined); setShowCreateModal(false); }}
             onCreated={() => {
+              setArchivePath(undefined);
               setShowCreateModal(false);
               loadInstances();
             }}
@@ -1158,8 +1115,7 @@ export default memo(function Home({
             selectedInstanceName={currentInstance?.name}
             onClose={() => setShowServerBrowser(false)}
             onConnectServer={(address) => {
-              setQuickServer(address);
-              setShowServerBrowser(false);
+                setShowServerBrowser(false);
               setTimeout(() => {
                 handleLaunch(address);
               }, 100);
@@ -1172,22 +1128,22 @@ export default memo(function Home({
       {contextMenu && (
         <div 
           ref={contextMenuRef}
-          className="fixed z-50 bg-[#17110e]/95 border border-[#3d2b20] rounded-lg py-1.5 min-w-[260px] max-h-[calc(100vh-24px)] overflow-y-auto custom-scrollbar shadow-[0_20px_60px_rgba(0,0,0,0.85)] backdrop-blur-md animate-in fade-in zoom-in-95 duration-100"
+          className="fixed z-50 bg-[color:color-mix(in_srgb,var(--color-bg)_95%,transparent)] border border-border rounded-lg py-1.5 min-w-[260px] max-h-[calc(100vh-24px)] overflow-y-auto custom-scrollbar shadow-[0_20px_60px_rgba(0,0,0,0.85)] backdrop-blur-md animate-in fade-in zoom-in-95 duration-100"
           style={{ left: contextMenu.x, top: contextMenu.y }}
           onClick={(e) => e.stopPropagation()}
           onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
         >
-          <div className="px-3 py-1.5 border-b border-[#2e1f17] mb-1 flex items-center justify-between">
-            <span className="text-[10px] font-mono font-bold tracking-wider uppercase text-[#f55e1d]">Действия</span>
+          <div className="px-3 py-1.5 border-b border-card-hover mb-1 flex items-center justify-between">
+            <span className="text-[10px] font-mono font-bold tracking-wider uppercase text-primary">Действия</span>
           </div>
           <button 
-            className="w-full text-left px-3.5 py-1.5 hover:bg-[#261d17] text-xs text-[#f5ece5] flex items-center gap-2.5 transition-colors group"
+            className="w-full text-left px-3.5 py-1.5 hover:bg-card text-xs text-text flex items-center gap-2.5 transition-colors group"
             onClick={(e) => { e.stopPropagation(); setManagingInstance(contextMenu.instanceId); setContextMenu(null); }}
           >
-            <Settings size={14} className="text-[#a69284] group-hover:text-[#f55e1d] transition-colors" /> {t("home.context_menu.settings")}
+            <Settings size={14} className="text-muted group-hover:text-primary transition-colors" /> {t("home.context_menu.settings")}
           </button>
           <button 
-            className="w-full text-left px-3.5 py-1.5 hover:bg-[#261d17] text-xs text-[#f5ece5] flex items-center gap-2.5 transition-colors group"
+            className="w-full text-left px-3.5 py-1.5 hover:bg-card text-xs text-text flex items-center gap-2.5 transition-colors group"
             onClick={(e) => { 
               e.stopPropagation(); 
               setManagingInstance(contextMenu.instanceId); 
@@ -1195,10 +1151,10 @@ export default memo(function Home({
               setContextMenu(null); 
             }}
           >
-            <Globe size={14} className="text-[#a69284] group-hover:text-[#f55e1d] transition-colors" /> Миры и сейвы
+            <Globe size={14} className="text-muted group-hover:text-primary transition-colors" /> Миры и сейвы
           </button>
           <button 
-            className="w-full text-left px-3.5 py-1.5 hover:bg-[#261d17] text-xs text-[#f5ece5] flex items-center gap-2.5 transition-colors group"
+            className="w-full text-left px-3.5 py-1.5 hover:bg-card text-xs text-text flex items-center gap-2.5 transition-colors group"
             onClick={(e) => { 
               e.stopPropagation(); 
               setManagingInstance(contextMenu.instanceId); 
@@ -1206,10 +1162,10 @@ export default memo(function Home({
               setContextMenu(null); 
             }}
           >
-            <Camera size={14} className="text-[#a69284] group-hover:text-[#f55e1d] transition-colors" /> Скриншоты
+            <Camera size={14} className="text-muted group-hover:text-primary transition-colors" /> Скриншоты
           </button>
           <button 
-            className="w-full text-left px-3.5 py-1.5 hover:bg-[#261d17] text-xs text-[#f5ece5] flex items-center gap-2.5 transition-colors group"
+            className="w-full text-left px-3.5 py-1.5 hover:bg-card text-xs text-text flex items-center gap-2.5 transition-colors group"
             onClick={(e) => { 
               e.stopPropagation(); 
               onSelectInstance(contextMenu.instanceId);
@@ -1217,37 +1173,37 @@ export default memo(function Home({
               setContextMenu(null); 
             }}
           >
-            <Play size={14} className="text-[#a69284] group-hover:text-[#f55e1d] transition-colors" /> {t("home.context_menu.play")}
+            <Play size={14} className="text-muted group-hover:text-primary transition-colors" /> {t("home.context_menu.play")}
           </button>
           <button 
-            className="w-full text-left px-3.5 py-1.5 hover:bg-[#261d17] text-xs text-[#f5ece5] flex items-center gap-2.5 transition-colors group"
+            className="w-full text-left px-3.5 py-1.5 hover:bg-card text-xs text-text flex items-center gap-2.5 transition-colors group"
             onClick={async (e) => { 
               e.stopPropagation(); 
               try { await invoke("open_instance_folder", { id: contextMenu.instanceId }); } catch(err) { alert(err); }
               setContextMenu(null); 
             }}
           >
-            <Folder size={14} className="text-[#a69284] group-hover:text-[#f55e1d] transition-colors" /> {t("home.context_menu.folder")}
+            <Folder size={14} className="text-muted group-hover:text-primary transition-colors" /> {t("home.context_menu.folder")}
           </button>
           <button 
-            className="w-full text-left px-3.5 py-1.5 hover:bg-[#261d17] text-xs text-[#f5ece5] flex items-center gap-2.5 transition-colors group"
+            className="w-full text-left px-3.5 py-1.5 hover:bg-card text-xs text-text flex items-center gap-2.5 transition-colors group"
             onClick={async (e) => { 
               e.stopPropagation(); 
-              if (onOpenLogs) {
-                onOpenLogs();
-              } else {
-                try { await invoke("open_instance_logs", { id: contextMenu.instanceId }); } catch(err) { alert(err); }
+              try {
+                await invoke("open_instance_logs", { id: contextMenu.instanceId });
+              } catch (error) {
+                toast.error(String(error));
               }
               setContextMenu(null); 
             }}
           >
-            <FileText size={14} className="text-[#a69284] group-hover:text-[#f55e1d] transition-colors" /> {t("home.context_menu.logs")}
+            <FileText size={14} className="text-muted group-hover:text-primary transition-colors" /> {t("home.context_menu.logs")}
           </button>
           
-          <div className="my-1 border-t border-[#2e1f17]" />
+          <div className="my-1 border-t border-card-hover" />
           
           <button 
-            className="w-full text-left px-3.5 py-1.5 hover:bg-[#261d17] text-xs text-[#f5ece5] flex items-center gap-2.5 transition-colors group"
+            className="w-full text-left px-3.5 py-1.5 hover:bg-card text-xs text-text flex items-center gap-2.5 transition-colors group"
             onClick={(e) => { 
               e.stopPropagation(); 
               const inst = instances.find(i => i.id === contextMenu.instanceId);
@@ -1257,11 +1213,11 @@ export default memo(function Home({
               setContextMenu(null); 
             }}
           >
-            <FileText size={14} className="text-[#a69284] group-hover:text-[#f55e1d] transition-colors" /> {t("home.context_menu.rename")}
+            <FileText size={14} className="text-muted group-hover:text-primary transition-colors" /> {t("home.context_menu.rename")}
           </button>
           
           <button 
-            className="w-full text-left px-3.5 py-1.5 hover:bg-[#261d17] text-xs text-[#f5ece5] flex items-center gap-2.5 transition-colors group"
+            className="w-full text-left px-3.5 py-1.5 hover:bg-card text-xs text-text flex items-center gap-2.5 transition-colors group"
             onClick={async (e) => { 
               e.stopPropagation(); 
               const id = contextMenu.instanceId;
@@ -1275,11 +1231,11 @@ export default memo(function Home({
               }
             }}
           >
-            <Copy size={14} className="text-[#a69284] group-hover:text-[#f55e1d] transition-colors" /> {t("home.context_menu.duplicate")}
+            <Copy size={14} className="text-muted group-hover:text-primary transition-colors" /> {t("home.context_menu.duplicate")}
           </button>
           
           <button 
-            className="w-full text-left px-3.5 py-1.5 hover:bg-[#261d17] text-xs text-[#f5ece5] flex items-center gap-2.5 transition-colors group"
+            className="w-full text-left px-3.5 py-1.5 hover:bg-card text-xs text-text flex items-center gap-2.5 transition-colors group"
             onClick={async (e) => { 
               e.stopPropagation(); 
               const id = contextMenu.instanceId;
@@ -1298,11 +1254,11 @@ export default memo(function Home({
               }
             }}
           >
-            <Plus size={14} className="text-[#a69284] group-hover:text-[#f55e1d] transition-colors" /> {t("home.context_menu.icon")}
+            <Plus size={14} className="text-muted group-hover:text-primary transition-colors" /> {t("home.context_menu.icon")}
           </button>
           
           <button 
-            className="w-full text-left px-3.5 py-1.5 hover:bg-[#261d17] text-xs text-[#f5ece5] flex items-center gap-2.5 transition-colors group"
+            className="w-full text-left px-3.5 py-1.5 hover:bg-card text-xs text-text flex items-center gap-2.5 transition-colors group"
             onClick={async (e) => { 
               e.stopPropagation(); 
               const id = contextMenu.instanceId;
@@ -1315,11 +1271,11 @@ export default memo(function Home({
               }
             }}
           >
-            <ExternalLink size={14} className="text-[#a69284] group-hover:text-[#f55e1d] transition-colors" /> {t("home.context_menu.desktop_shortcut")}
+            <ExternalLink size={14} className="text-muted group-hover:text-primary transition-colors" /> {t("home.context_menu.desktop_shortcut")}
           </button>
           
           <button 
-            className="w-full text-left px-3.5 py-1.5 hover:bg-[#261d17] text-xs text-[#f5ece5] flex items-center gap-2.5 transition-colors group"
+            className="w-full text-left px-3.5 py-1.5 hover:bg-card text-xs text-text flex items-center gap-2.5 transition-colors group"
             onClick={async (e) => { 
               e.stopPropagation(); 
               const id = contextMenu.instanceId;
@@ -1327,8 +1283,8 @@ export default memo(function Home({
               try {
                 const savePath = await save({
                   filters: [
-                    { name: 'ZIP Archive', extensions: ['zip'] },
-                    { name: 'Modrinth Modpack', extensions: ['mrpack'] }
+                    { name: 'Modrinth Modpack', extensions: ['mrpack'] },
+                    { name: 'ZIP Archive', extensions: ['zip'] }
                   ]
                 });
                 if (savePath) {
@@ -1342,10 +1298,10 @@ export default memo(function Home({
               }
             }}
           >
-            {isExporting[contextMenu.instanceId] ? <Loader2 size={14} className="animate-spin text-[#f55e1d]" /> : <Folder size={14} className="text-[#a69284] group-hover:text-[#f55e1d] transition-colors" />} {t("home.context_menu.export")}
+            {isExporting[contextMenu.instanceId] ? <Loader2 size={14} className="animate-spin text-primary" /> : <Folder size={14} className="text-muted group-hover:text-primary transition-colors" />} {t("home.context_menu.export")}
           </button>
           
-          <div className="my-1 border-t border-[#2e1f17]" />
+          <div className="my-1 border-t border-card-hover" />
           
           <button 
             className="w-full text-left px-3.5 py-1.5 hover:bg-red-950/40 text-xs text-red-400 flex items-center gap-2.5 transition-colors group"
@@ -1391,7 +1347,7 @@ export default memo(function Home({
               <div className="flex justify-end gap-3">
                 <button 
                   onClick={() => setDeletingInstance({ isOpen: false, id: null })}
-                  className="px-4 py-2 rounded text-xs font-mono font-bold text-[#b5a192] hover:text-white bg-[#201813] hover:bg-[#2b1f18] border border-[#382921] transition-all"
+                  className="px-4 py-2 rounded text-xs font-mono font-bold text-muted hover:text-white bg-card hover:bg-card-hover border border-border transition-all"
                 >
                   Отмена
                 </button>
@@ -1427,7 +1383,7 @@ export default memo(function Home({
               <div>
                 <span className="deck-modal-eyebrow">REDPANDA / PROFILE</span>
                 <h3 className="deck-modal-title">
-                  <FileText size={18} className="text-[#f55e1d]" />
+                  <FileText size={18} className="text-primary" />
                   Переименовать сборку
                 </h3>
               </div>
@@ -1439,7 +1395,7 @@ export default memo(function Home({
               </button>
             </div>
             <div className="p-6">
-              <p className="text-[#a69284] text-xs font-mono mb-4">
+              <p className="text-muted text-xs font-mono mb-4">
                 Введите новое имя для вашей сборки:
               </p>
               
@@ -1462,14 +1418,14 @@ export default memo(function Home({
                     setRenameModal({ isOpen: false, id: null, currentName: "" });
                   }
                 }}
-                className="w-full bg-[#130e0b] border border-[#3d2b20] focus:border-[#f55e1d] rounded px-4 py-2.5 text-white font-mono text-sm outline-none transition-colors mb-6 shadow-inner"
+                className="w-full bg-background border border-border focus:border-primary rounded px-4 py-2.5 text-white font-mono text-sm outline-none transition-colors mb-6 shadow-inner"
                 placeholder="Новое имя сборки"
               />
               
               <div className="flex justify-end gap-3">
                 <button 
                   onClick={() => setRenameModal({ isOpen: false, id: null, currentName: "" })}
-                  className="px-4 py-2 rounded text-xs font-mono font-bold text-[#b5a192] hover:text-white bg-[#201813] hover:bg-[#2b1f18] border border-[#382921] transition-all"
+                  className="px-4 py-2 rounded text-xs font-mono font-bold text-muted hover:text-white bg-card hover:bg-card-hover border border-border transition-all"
                 >
                   Отмена
                 </button>

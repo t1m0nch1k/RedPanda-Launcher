@@ -76,6 +76,11 @@ impl Query for VanillaQuery {
                 }
             }
         }
+        if is_offline {
+            return Err(QueryError::Conversion {
+                message: format!("Нет локальных метаданных {}. Для первого запуска требуется сеть.", cache_file.display()),
+            });
+        }
 
         let manifest_urls = [
             PISTON_META_MANIFEST_URL,

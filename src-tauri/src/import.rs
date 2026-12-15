@@ -7,10 +7,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 
-use crate::instances::add_instance;
+use crate::instances::publish_instance;
 
 #[derive(Debug, Deserialize)]
 struct MrpackManifest {
+    game: String,
     #[serde(rename = "formatVersion")]
     pub format_version: u32,
     pub name: String,
@@ -20,6 +21,8 @@ struct MrpackManifest {
 
 #[derive(Debug, Deserialize)]
 struct MrpackFile {
+    #[serde(default)]
+    env: HashMap<String, String>,
     pub path: String,
     pub downloads: Vec<String>,
     #[serde(default)]
@@ -62,7 +65,9 @@ fn mrpack_loader(dependencies: &HashMap<String, String>) -> Result<(String, Stri
     Ok(((*loader_type).to_string(), (*loader_version).to_string()))
 }
 
-fn validate_archive<R: Read + Seek>(archive: &mut zip::ZipArchive<R>) -> Result<(), String> {
+pub(crate) fn validate_archive<R: Read + Seek>(
+    archive: &mut zip::ZipArchive<R>,
+) -> Result<(), String> {
     if archive.len() > MAX_ARCHIVE_FILES {
         return Err("Архив содержит слишком много файлов".to_string());
     }
@@ -100,26 +105,40 @@ struct ImportProgress {
     message: String,
 }
 
-struct ImportMetadataGuard {
-    app: Option<AppHandle>,
-    instance_id: String,
+fn default_required() -> bool {
+    true
 }
 
-impl ImportMetadataGuard {
-    fn commit(&mut self) {
-        self.app = None;
+fn extract_layer<R: Read + Seek>(
+    archive: &mut zip::ZipArchive<R>,
+    destination: &std::path::Path,
+    prefix: &str,
+) -> Result<(), String> {
+    if prefix.trim().is_empty() {
+        return Err("Пустое имя папки overrides".into());
     }
-}
-
-impl Drop for ImportMetadataGuard {
-    fn drop(&mut self) {
-        if let Some(app) = self.app.take() {
-            let id = self.instance_id.clone();
-            tauri::async_runtime::spawn(async move {
-                let _ = crate::instances::remove_instance(app, id).await;
-            });
+    crate::security::safe_join(destination, prefix)?;
+    for index in 0..archive.len() {
+        let mut file = archive.by_index(index).map_err(|e| e.to_string())?;
+        let path = file.enclosed_name().ok_or("Некорректный путь в модпаке")?;
+        let Ok(relative) = path.strip_prefix(prefix) else {
+            continue;
+        };
+        if relative.as_os_str().is_empty() {
+            continue;
+        }
+        let target = crate::security::safe_join(destination, &relative.to_string_lossy())?;
+        if file.is_dir() {
+            fs::create_dir_all(target).map_err(|e| e.to_string())?;
+        } else {
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            let mut output = fs::File::create(target).map_err(|e| e.to_string())?;
+            io::copy(&mut file, &mut output).map_err(|e| e.to_string())?;
         }
     }
+    Ok(())
 }
 
 #[tauri::command]
@@ -145,9 +164,35 @@ pub async fn import_mrpack(app: AppHandle, path: String) -> Result<(), String> {
         contents
     };
 
-    let manifest: MrpackManifest = serde_json::from_str(&index_str)
+    let mut manifest: MrpackManifest = serde_json::from_str(&index_str)
         .map_err(|e| format!("Invalid modrinth.index.json: {}", e))?;
 
+    if manifest.game != "minecraft" {
+        return Err("Этот модпак предназначен для другой игры".into());
+    }
+    let optional = manifest
+        .files
+        .iter()
+        .filter(|file| file.env.get("client").is_some_and(|v| v == "optional"))
+        .count();
+    let include_optional = if optional > 0 {
+        use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+        app.dialog()
+            .message(format!(
+                "Установить дополнительные клиентские файлы ({optional})?"
+            ))
+            .buttons(MessageDialogButtons::YesNo)
+            .blocking_show()
+    } else {
+        false
+    };
+    manifest
+        .files
+        .retain(|file| match file.env.get("client").map(String::as_str) {
+            Some("unsupported") => false,
+            Some("optional") => include_optional,
+            _ => true,
+        });
     if manifest.format_version != 1 {
         return Err(format!(
             "Unsupported formatVersion: {}",
@@ -173,67 +218,13 @@ pub async fn import_mrpack(app: AppHandle, path: String) -> Result<(), String> {
     );
 
     // 3. Create Instance
-    let instance = add_instance(
-        app.clone(),
-        manifest.name.clone(),
-        mc_version,
-        loader_type,
-        loader_version,
-    )
-    .await?;
-    let mut metadata_guard = ImportMetadataGuard {
-        app: Some(app.clone()),
-        instance_id: instance.id.clone(),
-    };
-
-    let final_instance_dir = crate::security::instance_dir(&instance.id)?;
-    let data_dir = final_instance_dir
-        .parent()
-        .ok_or_else(|| "Не удалось определить каталог экземпляров".to_string())?;
-    fs::create_dir_all(data_dir)
-        .map_err(|e| format!("Не удалось создать каталог экземпляров: {e}"))?;
+    let data_dir = crate::security::launcher_data_dir()?;
+    fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     let staging = tempfile::Builder::new()
         .prefix("redpanda-import-")
         .tempdir_in(data_dir)
         .map_err(|e| format!("Не удалось создать staging-каталог: {e}"))?;
     let instance_dir = staging.path().to_path_buf();
-
-    // 4. Extract overrides
-    // We have to extract everything from `overrides/` to the root of instance_dir.
-    // And `client-overrides/` if it exists.
-    let prefixes = ["overrides/", "client-overrides/"];
-
-    // We reopen the archive to extract since it requires a mutable reference
-    for i in 0..archive.len() {
-        let mut file = archive.by_index(i).map_err(|e| e.to_string())?;
-        let outpath = match file.enclosed_name() {
-            Some(path) => path.to_owned(),
-            None => continue,
-        };
-
-        let mut extracted_path = None;
-        for prefix in prefixes {
-            if let Ok(stripped) = outpath.strip_prefix(prefix) {
-                extracted_path = Some(stripped.to_owned());
-                break;
-            }
-        }
-
-        if let Some(rel_path) = extracted_path {
-            let relative = rel_path.to_string_lossy();
-            let target_path = crate::security::safe_join(&instance_dir, &relative)?;
-
-            if file.is_dir() {
-                fs::create_dir_all(&target_path).map_err(|e| e.to_string())?;
-            } else {
-                if let Some(p) = target_path.parent() {
-                    fs::create_dir_all(p).map_err(|e| e.to_string())?;
-                }
-                let mut outfile = fs::File::create(&target_path).map_err(|e| e.to_string())?;
-                io::copy(&mut file, &mut outfile).map_err(|e| e.to_string())?;
-            }
-        }
-    }
 
     // 5. Download mods
     let client = crate::downloads::trusted_download_client("RedPandaLauncher/1.0.0")?;
@@ -262,26 +253,29 @@ pub async fn import_mrpack(app: AppHandle, path: String) -> Result<(), String> {
             async move {
                 let file_path = file_meta.path.clone();
                 let result = async {
-                    let url = file_meta
-                        .downloads
-                        .iter()
-                        .find(|url| crate::modrinth::is_trusted_download_url(url))
-                        .ok_or_else(|| {
-                            format!("Для {} нет доверенного адреса загрузки", file_meta.path)
-                        })?;
                     let target_path = crate::security::safe_join(&instance_dir, &file_meta.path)
                         .map_err(|error| {
                             format!("Некорректный путь {}: {error}", file_meta.path)
                         })?;
-                    crate::downloads::download_to_file_with_hashes(
-                        &client,
-                        url,
-                        &target_path,
-                        &file_meta.hashes,
-                    )
-                    .await
-                    .map(|_| ())
-                    .map_err(|error| format!("{file_path}: {error}"))
+                    let mut failure = format!("Для {file_path} нет доверенного адреса загрузки");
+                    for url in file_meta
+                        .downloads
+                        .iter()
+                        .filter(|url| crate::modrinth::is_trusted_download_url(url))
+                    {
+                        match crate::downloads::download_to_file_with_hashes(
+                            &client,
+                            url,
+                            &target_path,
+                            &file_meta.hashes,
+                        )
+                        .await
+                        {
+                            Ok(_) => return Ok(()),
+                            Err(error) => failure = format!("{file_path}: {error}"),
+                        }
+                    }
+                    Err(failure)
                 }
                 .await;
 
@@ -321,15 +315,17 @@ pub async fn import_mrpack(app: AppHandle, path: String) -> Result<(), String> {
         ));
     }
 
-    if final_instance_dir.exists() {
-        return Err(format!(
-            "Каталог нового экземпляра уже существует: {}",
-            final_instance_dir.display()
-        ));
-    }
-    fs::rename(staging.path(), &final_instance_dir)
-        .map_err(|e| format!("Не удалось применить импорт: {e}"))?;
-    metadata_guard.commit();
+    extract_layer(&mut archive, &instance_dir, "overrides")?;
+    extract_layer(&mut archive, &instance_dir, "client-overrides")?;
+    let instance = publish_instance(
+        &app,
+        manifest.name,
+        mc_version,
+        loader_type,
+        loader_version,
+        Some(staging.path()),
+    )?;
+    let _ = app.emit("modpack-imported", &instance.id);
 
     log::info!("Import of .mrpack completed successfully!");
     let _ = app.emit(
@@ -348,6 +344,9 @@ use crate::curseforge::get_curseforge_api_key;
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CurseForgeManifest {
+    manifest_type: String,
+    manifest_version: u32,
+    overrides: Option<String>,
     pub minecraft: CurseForgeMinecraft,
     pub name: String,
     pub files: Vec<CurseForgeFileReq>,
@@ -357,6 +356,7 @@ struct CurseForgeManifest {
 #[serde(rename_all = "camelCase")]
 struct CurseForgeMinecraft {
     pub version: String,
+    #[serde(default)]
     pub mod_loaders: Vec<CurseForgeModLoader>,
 }
 
@@ -364,14 +364,18 @@ struct CurseForgeMinecraft {
 #[serde(rename_all = "camelCase")]
 struct CurseForgeModLoader {
     pub id: String,
+    #[serde(default)]
     pub primary: bool,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CurseForgeFileReq {
+    #[serde(rename = "projectID", alias = "projectId")]
     pub project_id: u32,
+    #[serde(rename = "fileID", alias = "fileId")]
     pub file_id: u32,
+    #[serde(default = "default_required")]
     pub required: bool,
 }
 
@@ -417,27 +421,49 @@ pub async fn import_curseforge_pack(app: AppHandle, path: String) -> Result<(), 
     let manifest: CurseForgeManifest =
         serde_json::from_str(&manifest_str).map_err(|e| format!("Invalid manifest.json: {}", e))?;
 
+    if manifest.manifest_type != "minecraftModpack" || manifest.manifest_version != 1 {
+        return Err("Неподдерживаемый тип или версия манифеста CurseForge".into());
+    }
     let mc_version = manifest.minecraft.version;
 
-    // Determine loader type from mod_loaders
-    let mut loader_type = "Vanilla".to_string();
-    let mut loader_version = "".to_string();
-
-    if let Some(primary_loader) = manifest.minecraft.mod_loaders.iter().find(|l| l.primary) {
-        if primary_loader.id.starts_with("forge-") {
-            loader_type = "Forge".to_string();
-            loader_version = primary_loader.id.replace("forge-", "");
-        } else if primary_loader.id.starts_with("fabric-") {
-            loader_type = "Fabric".to_string();
-            loader_version = primary_loader.id.replace("fabric-", "");
-        } else if primary_loader.id.starts_with("quilt-") {
-            loader_type = "Quilt".to_string();
-            loader_version = primary_loader.id.replace("quilt-", "");
-        } else if primary_loader.id.starts_with("neoforge-") {
-            loader_type = "NeoForge".to_string();
-            loader_version = primary_loader.id.replace("neoforge-", "");
-        }
-    }
+    let loaders = &manifest.minecraft.mod_loaders;
+    let primary = loaders
+        .iter()
+        .filter(|loader| loader.primary)
+        .collect::<Vec<_>>();
+    let selected = match (loaders.as_slice(), primary.as_slice()) {
+        ([], _) => None,
+        ([only], _) => Some(only),
+        (_, [one]) => Some(*one),
+        _ => return Err("Не удалось однозначно выбрать загрузчик CurseForge".into()),
+    };
+    let (loader_type, loader_version) = if let Some(loader) = selected {
+        let (key, value) = loader
+            .id
+            .split_once('-')
+            .ok_or("Некорректный загрузчик CurseForge")?;
+        let kind = match key {
+            "fabric" => "Fabric",
+            "forge" => "Forge",
+            "quilt" => "Quilt",
+            "neoforge" => "NeoForge",
+            _ => return Err(format!("Неизвестный загрузчик {key}")),
+        };
+        let version = match value {
+            "recommended" | "latest" => {
+                crate::versions::get_loader_versions(kind.into(), mc_version.clone())
+                    .await?
+                    .into_iter()
+                    .find(|v| value == "latest" || !v.contains("beta"))
+                    .ok_or("Нет совместимого загрузчика")?
+            }
+            "" => return Err("Отсутствует версия загрузчика".into()),
+            version => version.to_string(),
+        };
+        (kind.to_string(), version)
+    } else {
+        ("Vanilla".into(), String::new())
+    };
 
     let _ = app.emit(
         "mrpack-progress",
@@ -449,63 +475,19 @@ pub async fn import_curseforge_pack(app: AppHandle, path: String) -> Result<(), 
     );
 
     // 3. Create Instance
-    let instance = add_instance(
-        app.clone(),
-        manifest.name.clone(),
-        mc_version,
-        loader_type,
-        loader_version,
-    )
-    .await?;
-    let mut metadata_guard = ImportMetadataGuard {
-        app: Some(app.clone()),
-        instance_id: instance.id.clone(),
-    };
-
-    let final_instance_dir = crate::security::instance_dir(&instance.id)?;
-    let data_dir = final_instance_dir
-        .parent()
-        .ok_or_else(|| "Не удалось определить каталог экземпляров".to_string())?;
-    fs::create_dir_all(data_dir)
-        .map_err(|e| format!("Не удалось создать каталог экземпляров: {e}"))?;
+    let data_dir = crate::security::launcher_data_dir()?;
+    fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     let staging = tempfile::Builder::new()
         .prefix("redpanda-import-")
         .tempdir_in(data_dir)
         .map_err(|e| format!("Не удалось создать staging-каталог: {e}"))?;
     let instance_dir = staging.path().to_path_buf();
 
-    // 4. Extract overrides/
-    let prefixes = ["overrides/"];
-    for i in 0..archive.len() {
-        let mut file = archive.by_index(i).map_err(|e| e.to_string())?;
-        let outpath = match file.enclosed_name() {
-            Some(path) => path.to_owned(),
-            None => continue,
-        };
-
-        let mut extracted_path = None;
-        for prefix in prefixes {
-            if let Ok(stripped) = outpath.strip_prefix(prefix) {
-                extracted_path = Some(stripped.to_owned());
-                break;
-            }
-        }
-
-        if let Some(rel_path) = extracted_path {
-            let relative = rel_path.to_string_lossy();
-            let target_path = crate::security::safe_join(&instance_dir, &relative)?;
-
-            if file.is_dir() {
-                fs::create_dir_all(&target_path).map_err(|e| e.to_string())?;
-            } else {
-                if let Some(p) = target_path.parent() {
-                    fs::create_dir_all(p).map_err(|e| e.to_string())?;
-                }
-                let mut outfile = fs::File::create(&target_path).map_err(|e| e.to_string())?;
-                io::copy(&mut file, &mut outfile).map_err(|e| e.to_string())?;
-            }
-        }
-    }
+    extract_layer(
+        &mut archive,
+        &instance_dir,
+        manifest.overrides.as_deref().unwrap_or("overrides"),
+    )?;
 
     // 5. Download mods
     let client = crate::downloads::trusted_download_client("RedPandaLauncher/1.0.0")?;
@@ -570,18 +552,6 @@ pub async fn import_curseforge_pack(app: AppHandle, path: String) -> Result<(), 
                             )
                         })?
                         .data;
-                    let download_url = info.download_url.ok_or_else(|| {
-                        format!(
-                            "{}: CurseForge не предоставил ссылку на скачивание",
-                            info.file_name
-                        )
-                    })?;
-                    if !crate::curseforge::is_trusted_download_url(&download_url) {
-                        return Err(format!(
-                            "{}: указан недоверенный адрес загрузки",
-                            info.file_name
-                        ));
-                    }
                     let expected_sha1 = info
                         .hashes
                         .as_ref()
@@ -595,6 +565,17 @@ pub async fn import_curseforge_pack(app: AppHandle, path: String) -> Result<(), 
                     let clean_filename = crate::security::sanitize_filename(&info.file_name);
                     let mods_dir = instance_dir.join("mods");
                     let target_path = crate::security::safe_join(&mods_dir, &clean_filename)?;
+                    let Some(download_url) = info.download_url.filter(|url| !url.is_empty()) else {
+                        let manual = dirs::download_dir().ok_or("Не найдена папка загрузок")?.join(&clean_filename);
+                        let instructions = format!("Скачайте {clean_filename} в папку загрузок и повторите импорт. https://www.curseforge.com/projects/{}/files/{}", file_meta.project_id, file_meta.file_id);
+                        let bytes = fs::read(&manual).map_err(|_| instructions)?;
+                        crate::downloads::verify_sha1(&bytes, expected_sha1)?;
+                        fs::create_dir_all(&mods_dir).map_err(|error| error.to_string())?;
+                        return fs::write(target_path, bytes).map_err(|error| error.to_string());
+                    };
+                    if !crate::curseforge::is_trusted_download_url(&download_url) {
+                        return Err(format!("{}: недоверенный адрес загрузки", info.file_name));
+                    }
                     crate::downloads::download_to_file_with_sha1(
                         &client,
                         &download_url,
@@ -643,15 +624,15 @@ pub async fn import_curseforge_pack(app: AppHandle, path: String) -> Result<(), 
         ));
     }
 
-    if final_instance_dir.exists() {
-        return Err(format!(
-            "Каталог нового экземпляра уже существует: {}",
-            final_instance_dir.display()
-        ));
-    }
-    fs::rename(staging.path(), &final_instance_dir)
-        .map_err(|e| format!("Не удалось применить импорт: {e}"))?;
-    metadata_guard.commit();
+    let instance = publish_instance(
+        &app,
+        manifest.name,
+        mc_version,
+        loader_type,
+        loader_version,
+        Some(staging.path()),
+    )?;
+    let _ = app.emit("modpack-imported", &instance.id);
 
     log::info!("Import of CurseForge pack completed successfully!");
     let _ = app.emit(
@@ -674,4 +655,290 @@ pub async fn is_curseforge_pack(path: String) -> Result<bool, String> {
     };
     let is_ok = archive.by_name("manifest.json").is_ok();
     Ok(is_ok)
+}
+
+enum ArchiveFormat {
+    Modrinth,
+    CurseForge,
+    Prism(std::path::PathBuf),
+    Loose(std::path::PathBuf),
+    ResourcePack,
+    Shader,
+}
+
+fn identify_archive<R: Read + Seek>(archive: &zip::ZipArchive<R>) -> Result<ArchiveFormat, String> {
+    let names = archive
+        .file_names()
+        .collect::<std::collections::HashSet<_>>();
+    if names.contains("modrinth.index.json") {
+        return Ok(ArchiveFormat::Modrinth);
+    }
+    if names.contains("manifest.json") {
+        return Ok(ArchiveFormat::CurseForge);
+    }
+    for name in &names {
+        if let Some(root) = name.strip_suffix("mmc-pack.json") {
+            if names.contains(format!("{root}instance.cfg").as_str()) {
+                return Ok(ArchiveFormat::Prism(root.into()));
+            }
+        }
+    }
+    let mut roots = std::collections::BTreeSet::new();
+    for name in &names {
+        let mut parts = name.split('/');
+        match (parts.next(), parts.next()) {
+            (Some("mods" | "config"), _) => {
+                roots.insert(std::path::PathBuf::new());
+            }
+            (Some(folder), Some("mods" | "config")) if !folder.is_empty() => {
+                roots.insert(folder.into());
+            }
+            _ => {}
+        }
+    }
+    if roots.len() == 1 {
+        return Ok(ArchiveFormat::Loose(roots.pop_first().unwrap()));
+    }
+    if names.contains("pack.mcmeta") {
+        return Ok(ArchiveFormat::ResourcePack);
+    }
+    if names.iter().any(|name| name.starts_with("shaders/")) {
+        return Ok(ArchiveFormat::Shader);
+    }
+    Err(
+        "Не удалось определить формат ZIP. Проверьте наличие манифеста или папок mods и config."
+            .into(),
+    )
+}
+
+#[tauri::command]
+pub async fn import_modpack_archive(app: AppHandle, path: String) -> Result<(), String> {
+    let format = {
+        let file = fs::File::open(&path).map_err(|e| e.to_string())?;
+        let archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+        identify_archive(&archive)?
+    };
+    match format {
+        ArchiveFormat::Modrinth => import_mrpack(app, path).await,
+        ArchiveFormat::CurseForge => import_curseforge_pack(app, path).await,
+        ArchiveFormat::Prism(root) => import_prism_pack(app, path, root).await,
+        ArchiveFormat::Loose(_) => Err("SELECT_PACK_VERSION".into()),
+        ArchiveFormat::ResourcePack => Err("RESOURCE_PACK".into()),
+        ArchiveFormat::Shader => Err("SHADER_PACK".into()),
+    }
+}
+
+#[tauri::command]
+pub async fn import_loose_pack(
+    app: AppHandle,
+    path: String,
+    name: String,
+    game_version: String,
+    loader_type: String,
+    loader_version: String,
+) -> Result<crate::instances::Instance, String> {
+    let mut archive = zip::ZipArchive::new(fs::File::open(path).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    validate_archive(&mut archive)?;
+    let ArchiveFormat::Loose(root) = identify_archive(&archive)? else {
+        return Err("Ожидался ZIP с папками mods или config".into());
+    };
+    let data = crate::security::launcher_data_dir()?;
+    fs::create_dir_all(&data).map_err(|e| e.to_string())?;
+    let staging = tempfile::tempdir_in(data).map_err(|e| e.to_string())?;
+    for folder in [
+        "mods",
+        "config",
+        "defaultconfigs",
+        "kubejs",
+        "scripts",
+        "resourcepacks",
+        "shaderpacks",
+    ] {
+        let prefix = root.join(folder);
+        extract_layer(
+            &mut archive,
+            &staging.path().join(folder),
+            &prefix.to_string_lossy(),
+        )?;
+    }
+    let instance = publish_instance(
+        &app,
+        name,
+        game_version,
+        loader_type,
+        loader_version,
+        Some(staging.path()),
+    )?;
+    let _ = app.emit("modpack-imported", &instance.id);
+    Ok(instance)
+}
+
+async fn import_prism_pack(
+    app: AppHandle,
+    path: String,
+    root: std::path::PathBuf,
+) -> Result<(), String> {
+    #[derive(Deserialize)]
+    struct Component {
+        uid: String,
+        version: String,
+    }
+    #[derive(Deserialize)]
+    struct Pack {
+        components: Vec<Component>,
+    }
+
+    let (name, version, loader, loader_version, staging) = {
+        let mut archive = zip::ZipArchive::new(fs::File::open(&path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        validate_archive(&mut archive)?;
+        let archive_name = |name: &str| root.join(name).to_string_lossy().replace('\\', "/");
+        let pack: Pack = serde_json::from_reader(
+            archive
+                .by_name(&archive_name("mmc-pack.json"))
+                .map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+        let mut config = String::new();
+        archive
+            .by_name(&archive_name("instance.cfg"))
+            .map_err(|e| e.to_string())?
+            .take(1024 * 1024)
+            .read_to_string(&mut config)
+            .map_err(|e| e.to_string())?;
+        let name = config
+            .lines()
+            .find_map(|line| line.strip_prefix("name="))
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or("Prism Launcher")
+            .to_string();
+        let version = pack
+            .components
+            .iter()
+            .find(|part| part.uid == "net.minecraft")
+            .ok_or("В сборке Prism не указана версия Minecraft")?
+            .version
+            .clone();
+        let mut loaders = pack.components.iter().filter_map(|part| {
+            let loader = match part.uid.as_str() {
+                "net.fabricmc.fabric-loader" => "Fabric",
+                "org.quiltmc.quilt-loader" => "Quilt",
+                "net.minecraftforge" => "Forge",
+                "net.neoforged" => "NeoForge",
+                _ => return None,
+            };
+            Some((loader.to_string(), part.version.clone()))
+        });
+        let (loader, loader_version) = loaders.next().unwrap_or(("Vanilla".into(), String::new()));
+        if loaders.next().is_some() {
+            return Err("В сборке Prism указано несколько загрузчиков".into());
+        }
+        let data_dir = crate::security::launcher_data_dir()?;
+        fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+        let staging = tempfile::tempdir_in(data_dir).map_err(|e| e.to_string())?;
+        for index in 0..archive.len() {
+            let mut file = archive.by_index(index).map_err(|e| e.to_string())?;
+            let relative = file
+                .enclosed_name()
+                .ok_or("Некорректный путь в архиве Prism")?;
+            let Ok(relative) = relative.strip_prefix(&root) else {
+                continue;
+            };
+            let Some(relative) = relative
+                .strip_prefix(".minecraft")
+                .ok()
+                .or_else(|| relative.strip_prefix("minecraft").ok())
+            else {
+                continue;
+            };
+            if relative.as_os_str().is_empty() || file.is_dir() {
+                continue;
+            }
+            let target = crate::security::safe_join(staging.path(), &relative.to_string_lossy())?;
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            let mut output = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(target)
+                .map_err(|e| e.to_string())?;
+            std::io::copy(&mut file, &mut output).map_err(|e| e.to_string())?;
+        }
+        (name, version, loader, loader_version, staging)
+    };
+    let instance = publish_instance(
+        &app,
+        name,
+        version,
+        loader,
+        loader_version,
+        Some(staging.path()),
+    )?;
+    let _ = app.emit("modpack-imported", &instance.id);
+    Ok(())
+}
+
+#[cfg(test)]
+mod manifest_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_curseforge_export_and_legacy_id_fields() {
+        for json in [
+            r#"{"projectID":10,"fileID":20,"required":true}"#,
+            r#"{"projectId":10,"fileId":20,"required":true}"#,
+        ] {
+            let file: CurseForgeFileReq = serde_json::from_str(json).unwrap();
+            assert_eq!((file.project_id, file.file_id), (10, 20));
+        }
+    }
+}
+
+#[cfg(test)]
+mod archive_tests {
+    use super::*;
+    use std::io::{Cursor, Write};
+
+    fn archive(entries: &[(&str, &str)]) -> zip::ZipArchive<Cursor<Vec<u8>>> {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, value) in entries {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(value.as_bytes()).unwrap();
+        }
+        zip::ZipArchive::new(zip.finish().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn detects_nested_prism_and_loose_packs() {
+        let prism = archive(&[
+            ("Test/mmc-pack.json", "{}"),
+            ("Test/instance.cfg", "name=Test"),
+        ]);
+        assert!(
+            matches!(identify_archive(&prism), Ok(ArchiveFormat::Prism(root)) if root == std::path::Path::new("Test"))
+        );
+        let loose = archive(&[("Pack/mods/a.jar", ""), ("Pack/config/options", "")]);
+        assert!(
+            matches!(identify_archive(&loose), Ok(ArchiveFormat::Loose(root)) if root == std::path::Path::new("Pack"))
+        );
+        assert!(identify_archive(&archive(&[("notes.txt", "")])).is_err());
+    }
+
+    #[test]
+    fn client_layer_always_wins_even_when_first_in_zip() {
+        let mut pack = archive(&[
+            ("client-overrides/config/a", "client"),
+            ("overrides/config/a", "common"),
+        ]);
+        let staging = tempfile::tempdir().unwrap();
+        extract_layer(&mut pack, staging.path(), "overrides").unwrap();
+        extract_layer(&mut pack, staging.path(), "client-overrides").unwrap();
+        assert_eq!(
+            fs::read_to_string(staging.path().join("config/a")).unwrap(),
+            "client"
+        );
+    }
 }

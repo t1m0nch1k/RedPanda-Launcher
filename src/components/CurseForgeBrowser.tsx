@@ -179,14 +179,14 @@ export default function CurseForgeBrowser({ instance, onClose, projectType = "mo
                     <div className="flex-1 ml-2">
                         <span className="deck-modal-eyebrow">REDPANDA / CURSEFORGE CATALOG</span>
                         <h3 className="deck-modal-title">{browserTitle}</h3>
-                        {instance ? <p className="text-xs text-[#a69284] font-mono mt-0.5">{t("modrinth.search_for")} {instance.game_version} {instance.loader_type}</p> : null}
+                        {instance ? <p className="text-xs text-muted font-mono mt-0.5">{t("modrinth.search_for")} {instance.game_version} {instance.loader_type}</p> : null}
                     </div>
                 </div>
 
-                <div className="flex flex-1 overflow-hidden bg-[#1a1410]">
+                <div className="flex flex-1 overflow-hidden bg-card">
                     {/* Search Sidebar */}
-                    <div className="w-72 bg-[#17120e] border-r border-[#33241b] flex flex-col">
-                        <div className="p-4 border-b border-[#33241b]">
+                    <div className="w-72 bg-background border-r border-border flex flex-col">
+                        <div className="p-4 border-b border-border">
                         <div className="relative">
                             <input 
                                 type="text" 

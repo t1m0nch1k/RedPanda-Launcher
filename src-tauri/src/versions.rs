@@ -196,10 +196,7 @@ pub async fn get_loader_versions(
             if let Some(versions_array) = data.get("versions").and_then(|v| v.as_array()) {
                 for v in versions_array {
                     if let Some(ver) = v.as_str() {
-                        // NeoForge versions are usually like 20.4.80 for 1.20.4, or 21.0.1 for 1.21.
-                        // We filter them roughly based on game version.
-                        let prefix = game_version.strip_prefix("1.").unwrap_or(&game_version); // "20.4"
-                        if ver.starts_with(prefix) {
+                        if neoforge_game_version(ver).as_deref() == Some(game_version.as_str()) {
                             versions.push(ver.to_string());
                         }
                     }
@@ -292,20 +289,7 @@ pub async fn get_supported_game_versions(loader_type: String) -> Result<Vec<Stri
             if let Some(versions_array) = data.get("versions").and_then(|v| v.as_array()) {
                 for v in versions_array {
                     if let Some(ver) = v.as_str() {
-                        let parts: Vec<&str> = ver.split('.').collect();
-                        if parts.len() >= 2 {
-                            let major_num = parts[0].parse::<u32>().unwrap_or(0);
-                            let mc_version = if major_num >= 26 {
-                                if parts[1] == "0" {
-                                    parts[0].to_string()
-                                } else {
-                                    format!("{}.{}", parts[0], parts[1])
-                                }
-                            } else if parts[1] == "0" {
-                                format!("1.{}", parts[0])
-                            } else {
-                                format!("1.{}.{}", parts[0], parts[1])
-                            };
+                        if let Some(mc_version) = neoforge_game_version(ver) {
                             if !versions.contains(&mc_version) {
                                 versions.push(mc_version);
                             }
@@ -317,5 +301,38 @@ pub async fn get_supported_game_versions(loader_type: String) -> Result<Vec<Stri
             Ok(versions)
         }
         _ => Ok(vec![]), // Empty means all vanilla versions are supported
+    }
+}
+
+pub(crate) fn neoforge_game_version(loader: &str) -> Option<String> {
+    let mut parts = loader.split('.');
+    let major = parts.next()?.parse::<u32>().ok()?;
+    let minor = parts.next()?.parse::<u32>().ok()?;
+    let branch = if major >= 26 {
+        major.to_string()
+    } else {
+        format!("1.{major}")
+    };
+    Some(if minor == 0 {
+        branch
+    } else {
+        format!("{branch}.{minor}")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn separate_neoforge_branches() {
+        for (loader, game) in [
+            ("21.0.1", "1.21"),
+            ("21.1.72", "1.21.1"),
+            ("21.11.48", "1.21.11"),
+            ("26.1.5", "26.1"),
+        ] {
+            assert_eq!(neoforge_game_version(loader).as_deref(), Some(game));
+        }
     }
 }

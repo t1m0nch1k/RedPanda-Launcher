@@ -60,6 +60,11 @@ impl Query for QuiltQuery {
                 }
             }
         }
+        if is_offline {
+            return Err(QueryError::Conversion {
+                message: format!("Нет локальных метаданных {}. Для первого запуска требуется сеть.", cache_file.display()),
+            });
+        }
 
         let urls = [
             format!(

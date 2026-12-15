@@ -167,13 +167,6 @@ export default function ModpackBuilderModal({ onClose, onInstanceCreated }: Modp
     });
 
     // If Sodium is selected on Fabric, guarantee Indium is also selected
-    if (loaderType === "Fabric" && nextSet.has("sodium")) {
-      const hasIndiumInCatalog = availableMods.some(m => m.id === "indium");
-      if (hasIndiumInCatalog) {
-        nextSet.add("indium");
-      }
-    }
-
     setSelectedModIds(nextSet);
   }, [availableMods, loaderType, gameVersion]);
 
@@ -278,18 +271,18 @@ export default function ModpackBuilderModal({ onClose, onInstanceCreated }: Modp
         {/* Header */}
         <div className="deck-modal-header">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-[#291b14] border border-[#f55e1d]/40 rounded flex items-center justify-center text-primary shrink-0 shadow-[0_0_12px_rgba(245,94,29,0.2)]">
-              <Wand2 size={20} className="text-[#f55e1d]" />
+            <div className="w-10 h-10 bg-card-hover border border-primary/40 rounded flex items-center justify-center text-primary shrink-0 shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.2)]">
+              <Wand2 size={20} className="text-primary" />
             </div>
             <div>
               <span className="deck-modal-eyebrow">REDPANDA / MODPACK STUDIO</span>
               <div className="flex items-center gap-2">
                 <h2 className="deck-modal-title">Конструктор сборок</h2>
-                <span className="px-1.5 py-0.5 bg-[#2a170f] border border-[#f55e1d]/50 text-[#ff7537] text-[10px] font-bold rounded uppercase tracking-wider font-mono">
+                <span className="px-1.5 py-0.5 bg-card-hover border border-primary/50 text-primary-hover text-[10px] font-bold rounded uppercase tracking-wider font-mono">
                   BETA
                 </span>
               </div>
-              <p className="text-xs text-[#a69284] font-mono mt-0.5">Умный генератор модпаков под выбранные тематики</p>
+              <p className="text-xs text-muted font-mono mt-0.5">Умный генератор модпаков под выбранные тематики</p>
             </div>
           </div>
           <button 
@@ -302,7 +295,7 @@ export default function ModpackBuilderModal({ onClose, onInstanceCreated }: Modp
         </div>
 
         {/* Steps Breadcrumb Indicator */}
-        <div className="bg-[#17120e] border-b border-[#33241b] px-6 py-2.5 flex items-center justify-between text-xs font-mono shrink-0">
+        <div className="bg-background border-b border-border px-6 py-2.5 flex items-center justify-between text-xs font-mono shrink-0">
           {[
             { id: 1, label: "1. Параметры" },
             { id: 2, label: "2. Тематики" },
@@ -312,7 +305,7 @@ export default function ModpackBuilderModal({ onClose, onInstanceCreated }: Modp
             <div 
               key={s.id} 
               className={`flex items-center gap-1.5 font-bold ${
-                step === s.id ? "text-[#f55e1d]" : step > s.id ? "text-white/90" : "text-[#78675c]"
+                step === s.id ? "text-primary" : step > s.id ? "text-white/90" : "text-muted"
               }`}
             >
               <span>{s.label}</span>
@@ -322,7 +315,7 @@ export default function ModpackBuilderModal({ onClose, onInstanceCreated }: Modp
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-6 bg-[#1a1410] custom-scrollbar">
+        <div className="flex-1 overflow-y-auto p-6 bg-card custom-scrollbar">
           
           {/* STEP 1: General Parameters */}
           {step === 1 && (
@@ -651,7 +644,7 @@ export default function ModpackBuilderModal({ onClose, onInstanceCreated }: Modp
             {step > 1 ? (
               <button
                 onClick={() => setStep(prev => (prev - 1) as 1 | 2 | 3)}
-                className="px-4 py-1.5 rounded border border-[#382921] bg-[#201813] hover:bg-[#2b2019] text-xs font-mono font-bold text-white transition-colors flex items-center gap-1.5"
+                className="px-4 py-1.5 rounded border border-border bg-card hover:bg-card-hover text-xs font-mono font-bold text-white transition-colors flex items-center gap-1.5"
               >
                 <ChevronLeft size={14} /> Назад
               </button>

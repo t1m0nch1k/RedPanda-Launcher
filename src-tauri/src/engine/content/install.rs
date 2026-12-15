@@ -30,6 +30,7 @@ pub struct InstallPlan {
 struct StoredPlan {
     plan: InstallPlan,
     snapshot: BTreeMap<String, String>,
+    mod_snapshot: Option<BTreeMap<String, String>>,
     game_version: String,
     loader: String,
     kind: String,
@@ -143,6 +144,21 @@ pub async fn preview(
             ));
         }
     }
+    let mod_snapshot = if kind != "mod"
+        && tasks
+            .iter()
+            .any(|task| task.filename.to_ascii_lowercase().ends_with(".jar"))
+    {
+        let mods =
+            crate::security::safe_join(&crate::security::instance_dir(&instance_id)?, "mods")?;
+        Some(
+            tauri::async_runtime::spawn_blocking(move || snapshot(&mods))
+                .await
+                .map_err(|e| e.to_string())??,
+        )
+    } else {
+        None
+    };
     let mut planned_versions: HashMap<String, ModrinthVersion> = HashMap::new();
     let mut items = Vec::new();
     let mut filenames = HashSet::new();
@@ -172,7 +188,12 @@ pub async fn preview(
                 task.name
             ));
         }
-        let action = classify(&task, &files).to_string();
+        let existing = if task.filename.to_ascii_lowercase().ends_with(".jar") {
+            mod_snapshot.as_ref().unwrap_or(&files)
+        } else {
+            &files
+        };
+        let action = classify(&task, existing).to_string();
         if task.source == "modrinth" && kind == "mod" {
             let version: ModrinthVersion = client
                 .get(format!("https://api.modrinth.com/v2/version/{}", task.id))
@@ -321,6 +342,7 @@ pub async fn preview(
         StoredPlan {
             plan: plan.clone(),
             snapshot: files,
+            mod_snapshot,
             game_version: instance.game_version,
             loader: instance.loader_type,
             kind,
@@ -363,6 +385,14 @@ pub fn discard(plan_id: &str) -> Result<(), String> {
     Ok(())
 }
 pub async fn execute(app: AppHandle, plan_id: String) -> Result<(), String> {
+    execute_plan(app, plan_id, false).await
+}
+
+pub(crate) async fn execute_plan(
+    app: AppHandle,
+    plan_id: String,
+    preparing_launch: bool,
+) -> Result<(), String> {
     let stored = PLANS
         .lock()
         .map_err(|_| "Не удалось открыть план")?
@@ -384,6 +414,14 @@ pub async fn execute(app: AppHandle, plan_id: String) -> Result<(), String> {
         }
     }
     let _guard = InstallGuard(stored.plan.instance_id.clone());
+    let _reservation = if preparing_launch {
+        None
+    } else {
+        Some(crate::runstate::reserve_launch(
+            &app,
+            &stored.plan.instance_id,
+        )?)
+    };
     let instance = crate::instances::get_instances(app.clone())
         .await?
         .into_iter()
@@ -431,6 +469,16 @@ pub async fn execute(app: AppHandle, plan_id: String) -> Result<(), String> {
         .await?;
     }
     // Revalidate after network I/O, before committing any file.
+    let current_instance = crate::instances::get_instances(app.clone())
+        .await?
+        .into_iter()
+        .find(|item| item.id == instance.id)
+        .ok_or("Сборка удалена")?;
+    if current_instance.game_version != stored.game_version
+        || current_instance.loader_type != stored.loader
+    {
+        return Err("Настройки сборки изменились во время загрузки".into());
+    }
     let check_folder = folder.clone();
     let current = tauri::async_runtime::spawn_blocking(move || snapshot(&check_folder))
         .await
@@ -438,12 +486,28 @@ pub async fn execute(app: AppHandle, plan_id: String) -> Result<(), String> {
     if current != stored.snapshot {
         return Err("Файлы сборки изменились во время загрузки; установка отменена".into());
     }
+    let mods = crate::security::safe_join(&crate::security::instance_dir(&instance.id)?, "mods")?;
+    if let Some(expected) = &stored.mod_snapshot {
+        if snapshot(&mods)? != *expected {
+            return Err("Состав модов изменился во время загрузки".into());
+        }
+        fs::create_dir_all(&mods).map_err(|error| error.to_string())?;
+    }
+    let destination = |name: &str| {
+        if let Some(files) = &stored.mod_snapshot {
+            if name.to_ascii_lowercase().ends_with(".jar") {
+                return (&mods, files.contains_key(name));
+            }
+        }
+        (&folder, stored.snapshot.contains_key(name))
+    };
     fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let originals = tempfile::tempdir().map_err(|e| e.to_string())?;
     for item in &downloads {
-        if stored.snapshot.contains_key(&item.task.filename) {
+        let (folder, exists) = destination(&item.task.filename);
+        if exists {
             fs::copy(
-                crate::security::safe_join(&folder, &item.task.filename)?,
+                crate::security::safe_join(folder, &item.task.filename)?,
                 originals.path().join(&item.task.filename),
             )
             .map_err(|e| e.to_string())?;
@@ -451,13 +515,15 @@ pub async fn execute(app: AppHandle, plan_id: String) -> Result<(), String> {
     }
     let mut committed: Vec<String> = Vec::new();
     for item in &downloads {
-        let dest = crate::security::safe_join(&folder, &item.task.filename)?;
+        let (folder, _) = destination(&item.task.filename);
+        let dest = crate::security::safe_join(folder, &item.task.filename)?;
         let bytes =
             fs::read(staging.path().join(&item.task.filename)).map_err(|e| e.to_string())?;
         if let Err(error) = crate::storage::atomic_write(&dest, &bytes) {
             for name in committed.iter().rev() {
+                let (folder, exists) = destination(name);
                 let target = folder.join(name);
-                if stored.snapshot.contains_key(name) {
+                if exists {
                     let _ = fs::copy(originals.path().join(name), &target);
                 } else {
                     let _ = fs::remove_file(target);

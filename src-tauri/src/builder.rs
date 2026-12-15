@@ -57,7 +57,6 @@ fn map_mod_slug(slug: &str, loader_type: &str) -> String {
         "cataclysm" => "l_enders-cataclysm".to_string(),
         "applied-energistics-2" => "ae2".to_string(),
         "relics" => "relics-mod".to_string(),
-        "ferrite-core" => "ferritecore".to_string(),
         "when-dungeons-arise" => "dungeons-arise".to_string(),
         "create" if matches!(loader_type, "Fabric" | "Quilt") => "create-fabric".to_string(),
         "create-fabric" if matches!(loader_type, "Forge" | "NeoForge") => "create".to_string(),
@@ -81,7 +80,7 @@ pub fn is_version_supported_by_mod(v: &ModrinthVersion, target_game_version: &st
         let minor_star = format!("{}.*", minor_base);
         if gvs
             .iter()
-            .any(|g| g == &minor_base || g.eq_ignore_ascii_case(&minor_x) || g == &minor_star)
+            .any(|g| g.eq_ignore_ascii_case(&minor_x) || g == &minor_star)
         {
             return true;
         }
@@ -100,9 +99,7 @@ fn is_loader_supported_by_mod(v: &ModrinthVersion, loader_type: &str) -> bool {
     loaders.iter().any(|loader| match loader_type {
         "Fabric" => loader.eq_ignore_ascii_case("fabric"),
         "Forge" => loader.eq_ignore_ascii_case("forge"),
-        "NeoForge" => {
-            loader.eq_ignore_ascii_case("neoforge") || loader.eq_ignore_ascii_case("forge")
-        }
+        "NeoForge" => loader.eq_ignore_ascii_case("neoforge"),
         "Quilt" => loader.eq_ignore_ascii_case("quilt") || loader.eq_ignore_ascii_case("fabric"),
         _ => false,
     })
@@ -170,7 +167,7 @@ async fn fetch_latest_version_for_project(
     let loaders = match loader_type {
         "Fabric" => "[\"fabric\"]",
         "Forge" => "[\"forge\"]",
-        "NeoForge" => "[\"neoforge\",\"forge\"]",
+        "NeoForge" => "[\"neoforge\"]",
         "Quilt" => "[\"quilt\",\"fabric\"]",
         _ => "[]",
     };
@@ -279,50 +276,12 @@ pub async fn build_custom_modpack(
     // an apparently valid instance in the user's list.
     let actual_loader_version = match loader_version {
         Some(lv) if !lv.trim().is_empty() => lv,
-        _ => {
-            let mut resolved = String::new();
-            if let Ok(versions) =
-                crate::versions::get_loader_versions(loader_type.clone(), game_version.clone())
-                    .await
-            {
-                if let Some(first) = versions.first() {
-                    resolved = first.clone();
-                }
-            }
-
-            if resolved.trim().is_empty() {
-                resolved = match loader_type.as_str() {
-                    "Fabric" => "0.16.10".to_string(),
-                    "Quilt" => "0.27.1".to_string(),
-                    "NeoForge" => {
-                        if game_version.starts_with("1.21") {
-                            "21.1.72".to_string()
-                        } else if game_version.starts_with("1.20.6") {
-                            "20.6.119".to_string()
-                        } else {
-                            "20.4.80".to_string()
-                        }
-                    }
-                    "Forge" => {
-                        if game_version == "1.16.5" {
-                            "36.2.39".to_string()
-                        } else if game_version == "1.12.2" {
-                            "14.23.5.2860".to_string()
-                        } else if game_version == "1.18.2" {
-                            "40.2.14".to_string()
-                        } else if game_version == "1.19.2" {
-                            "43.3.0".to_string()
-                        } else if game_version == "1.20.1" {
-                            "47.3.0".to_string()
-                        } else {
-                            "".to_string()
-                        }
-                    }
-                    _ => "".to_string(),
-                };
-            }
-            resolved
-        }
+        _ if loader_type == "Vanilla" => String::new(),
+        _ => crate::versions::get_loader_versions(loader_type.clone(), game_version.clone())
+            .await?
+            .into_iter()
+            .next()
+            .unwrap_or_default(),
     };
     if loader_type != "Vanilla" && actual_loader_version.trim().is_empty() {
         let message = format!(
@@ -349,14 +308,14 @@ pub async fn build_custom_modpack(
 
     // Populate initial targets with mapped slugs
     for slug in mod_slugs {
-        let mapped = map_mod_slug(&slug, &loader_type);
+        let mapped = slug.to_string();
         let clean = mapped.trim().to_string();
         if !clean.is_empty() {
             targets_to_resolve.push_back(ResolveTarget::Project(clean));
         }
     }
 
-    // Always guarantee Fabric API and Indium for Fabric & Quilt instances
+    // Always guarantee Fabric API for Fabric & Quilt instances
     if matches!(loader_type.as_str(), "Fabric" | "Quilt") {
         let has_fabric_api = targets_to_resolve.iter().any(|t| match t {
             ResolveTarget::Project(p) => p.eq_ignore_ascii_case("fabric-api") || p == "P7dR8mSH",
@@ -364,28 +323,6 @@ pub async fn build_custom_modpack(
         });
         if !has_fabric_api {
             targets_to_resolve.push_front(ResolveTarget::Project("fabric-api".to_string()));
-        }
-
-        let needs_indium = targets_to_resolve.iter().any(|t| match t {
-            ResolveTarget::Project(p) => {
-                let lower = p.to_lowercase();
-                lower == "sodium"
-                    || lower == "aanobbmi"
-                    || lower == "supplementaries"
-                    || lower == "create"
-                    || lower == "create-fabric"
-                    || lower == "botania"
-                    || lower == "continuity"
-                    || lower == "iris"
-            }
-            _ => false,
-        });
-        let has_indium = targets_to_resolve.iter().any(|t| match t {
-            ResolveTarget::Project(p) => p.eq_ignore_ascii_case("indium") || p == "Orvt0mRa",
-            _ => false,
-        });
-        if needs_indium && !has_indium {
-            targets_to_resolve.push_back(ResolveTarget::Project("indium".to_string()));
         }
     }
 
@@ -404,10 +341,7 @@ pub async fn build_custom_modpack(
             ResolveTarget::Project(_) => None,
         };
         let maybe_version = match &target {
-            ResolveTarget::Version {
-                version_id,
-                fallback_project_id,
-            } => {
+            ResolveTarget::Version { version_id, .. } => {
                 if visited_versions.contains(version_id) {
                     continue;
                 }
@@ -419,15 +353,6 @@ pub async fn build_custom_modpack(
                     is_version_compatible(version, &game_version, &loader_type)
                 }) {
                     pinned_version
-                } else if let Some(project_id) = fallback_project_id.as_deref() {
-                    fetch_latest_version_for_project(
-                        &client,
-                        project_id,
-                        &game_version,
-                        &loader_type,
-                    )
-                    .await
-                    .filter(|version| is_version_compatible(version, &game_version, &loader_type))
                 } else {
                     None
                 }
@@ -451,30 +376,6 @@ pub async fn build_custom_modpack(
         };
 
         // If Sodium was resolved on Fabric/Quilt, ensure Indium is queued
-        if matches!(loader_type.as_str(), "Fabric" | "Quilt") {
-            let is_sodium = match &target {
-                ResolveTarget::Project(p) => {
-                    let l = p.to_lowercase();
-                    l == "sodium" || l == "aanobbmi"
-                }
-                _ => false,
-            };
-            if is_sodium
-                && !visited_projects.contains("indium")
-                && !visited_projects.contains("orvt0mra")
-            {
-                let already_queued = targets_to_resolve.iter().any(|t| match t {
-                    ResolveTarget::Project(p) => {
-                        p.eq_ignore_ascii_case("indium") || p == "Orvt0mRa"
-                    }
-                    _ => false,
-                });
-                if !already_queued {
-                    targets_to_resolve.push_back(ResolveTarget::Project("indium".to_string()));
-                }
-            }
-        }
-
         let _ = app.emit(
             "builder-progress",
             BuilderProgress {

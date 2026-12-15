@@ -81,9 +81,12 @@ export default function App() {
     invoke<any>("get_settings")
       .then((s) => {
         applyCustomSettings(s);
-        if (s.discord_rpc) {
-          invoke("init_discord", { enabled: true }).catch(console.error);
+        if (s.check_updates_on_launch && !s.offline_mode) {
+          void invoke<UpdateInfo>("check_for_updates").then(info => {
+            if (info.has_update) setUpdateInfo(info);
+          }).catch(console.error);
         }
+        void invoke("init_discord", { enabled: Boolean(s.discord_rpc) }).catch(console.error);
       })
       .catch(console.error);
 
@@ -97,13 +100,6 @@ export default function App() {
     }
   };
 
-  const handleOpenLogs = async () => {
-    try {
-      await invoke("open_logs_folder");
-    } catch (e) {
-      toast.error(t("common.error") + ": " + e);
-    }
-  };
 
   return (
     <div className={`launcher-shell flex h-screen w-screen font-sans overflow-hidden select-none relative ${bgStyle.url ? "has-custom-background" : ""}`}>
@@ -154,7 +150,6 @@ export default function App() {
         }}
         onOpenLauncherSettings={() => setIsSettingsOpen(true)}
         onOpenFolder={handleOpenFolder}
-        onOpenLogs={handleOpenLogs}
         updateInfo={updateInfo}
         onOpenUpdateModal={() => setShowUpdateModal(true)}
         mascotSrc={mascotSrc}

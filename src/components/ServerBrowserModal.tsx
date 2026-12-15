@@ -124,11 +124,7 @@ export default function ServerBrowserModal({
         ...prev,
         [server.id]: {
           loading: false,
-          result: {
-            online: false,
-            host: server.address,
-            port: 25565
-          }
+
         }
       }));
     }
@@ -205,19 +201,19 @@ export default function ServerBrowserModal({
         {/* Header */}
         <div className="deck-modal-header">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-[#291b14] border border-[#f55e1d]/40 rounded flex items-center justify-center text-primary shrink-0 shadow-[0_0_12px_rgba(245,94,29,0.2)]">
-              <Globe size={20} className="text-[#f55e1d]" />
+            <div className="w-10 h-10 bg-card-hover border border-primary/40 rounded flex items-center justify-center text-primary shrink-0 shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.2)]">
+              <Globe size={20} className="text-primary" />
             </div>
             <div>
               <span className="deck-modal-eyebrow">REDPANDA / RADAR & SERVERS</span>
               <h2 className="deck-modal-title">
                 Браузер серверов Minecraft
-                <span className="text-[10px] font-mono px-2 py-0.5 bg-[#2a170f] border border-[#f55e1d]/50 text-[#ff7537] uppercase rounded flex items-center gap-1.5 shadow-[0_0_8px_rgba(245,94,29,0.25)]">
+                <span className="text-[10px] font-mono px-2 py-0.5 bg-card-hover border border-primary/50 text-primary-hover uppercase rounded flex items-center gap-1.5 shadow-[0_0_8px_rgb(var(--color-primary-rgb)_/_0.25)]">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                   Live Ping
                 </span>
               </h2>
-              <p className="text-xs text-[#a69284] mt-0.5 font-mono">
+              <p className="text-xs text-muted mt-0.5 font-mono">
                 {selectedInstanceName ? `Подключение через сборку: ${selectedInstanceName}` : "Выберите сервер для быстрого входа в игру."}
               </p>
             </div>
@@ -275,9 +271,9 @@ export default function ServerBrowserModal({
 
         {/* Add Server Drawer Form */}
         {showAddForm && (
-          <div className="p-4 bg-[#17120e] border-b border-[#33241b] animate-in slide-in-from-top-2 duration-150 shrink-0">
+          <div className="p-4 bg-background border-b border-border animate-in slide-in-from-top-2 duration-150 shrink-0">
             <h4 className="text-xs font-bold text-white mb-2 uppercase tracking-wider font-mono flex items-center gap-2">
-              <span className="w-1.5 h-1.5 bg-[#f55e1d] rounded-full" /> Новый сервер в списке
+              <span className="w-1.5 h-1.5 bg-primary rounded-full" /> Новый сервер в списке
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
               <input
@@ -285,20 +281,20 @@ export default function ServerBrowserModal({
                 placeholder="Название (напр. Мой сервер с друзьями)"
                 value={newServerName}
                 onChange={(e) => setNewServerName(e.target.value)}
-                className="bg-[#120e0c] border border-[#382921] focus:border-[#f55e1d] rounded px-3 py-1.5 text-xs text-white placeholder-[#78675c] focus:outline-none font-mono"
+                className="bg-background border border-border focus:border-primary rounded px-3 py-1.5 text-xs text-white placeholder-muted focus:outline-none font-mono"
               />
               <input
                 type="text"
                 placeholder="IP / Домен:Порт (напр. play.example.com:25565)"
                 value={newServerAddress}
                 onChange={(e) => setNewServerAddress(e.target.value)}
-                className="bg-[#120e0c] border border-[#382921] focus:border-[#f55e1d] rounded px-3 py-1.5 text-xs text-white placeholder-[#78675c] focus:outline-none font-mono"
+                className="bg-background border border-border focus:border-primary rounded px-3 py-1.5 text-xs text-white placeholder-muted focus:outline-none font-mono"
               />
             </div>
             <div className="flex justify-end gap-2">
               <button
                 onClick={() => setShowAddForm(false)}
-                className="px-3 py-1 text-xs text-[#a69284] hover:text-white border border-[#382921] bg-[#201813] hover:bg-[#2b2019] rounded font-mono transition-colors"
+                className="px-3 py-1 text-xs text-muted hover:text-white border border-border bg-card hover:bg-card-hover rounded font-mono transition-colors"
               >
                 Отмена
               </button>
@@ -313,9 +309,9 @@ export default function ServerBrowserModal({
         )}
 
         {/* Server Cards List */}
-        <div className="flex-1 p-4 sm:p-5 overflow-y-auto space-y-3 bg-[#130f0d]/60 custom-scrollbar">
+        <div className="flex-1 p-4 sm:p-5 overflow-y-auto space-y-3 bg-[color:color-mix(in_srgb,var(--color-bg)_60%,transparent)] custom-scrollbar">
           {filteredServers.length === 0 ? (
-            <div className="text-center py-16 text-[#a69284] font-mono text-xs">
+            <div className="text-center py-16 text-muted font-mono text-xs">
               В этой категории нет серверов.
             </div>
           ) : (
@@ -340,7 +336,7 @@ export default function ServerBrowserModal({
                           className="w-full h-full object-cover" 
                         />
                       ) : (
-                        <ServerIcon size={22} className={server.isPartner ? "text-[#f55e1d]" : "text-[#78675c]"} />
+                        <ServerIcon size={22} className={server.isPartner ? "text-primary" : "text-muted"} />
                       )}
                     </div>
 
@@ -351,7 +347,7 @@ export default function ServerBrowserModal({
                         </h3>
 
                         {server.isPartner && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 bg-gradient-to-r from-[#f55e1d] to-[#d94b0e] text-white rounded uppercase font-mono flex items-center gap-1 shadow-[0_0_8px_rgba(245,94,29,0.3)]">
+                          <span className="text-[10px] font-bold px-2 py-0.5 bg-gradient-to-r from-primary to-primary-strong text-white rounded uppercase font-mono flex items-center gap-1 shadow-[0_0_8px_rgb(var(--color-primary-rgb)_/_0.3)]">
                             <Sparkles size={11} /> {server.partnerBadge || "Партнер"}
                           </span>
                         )}
@@ -359,7 +355,7 @@ export default function ServerBrowserModal({
                         {server.tags?.map((tag, idx) => (
                           <span 
                             key={idx} 
-                            className="text-[10px] font-mono px-1.5 py-0.5 bg-[#241a14] border border-[#382921] rounded text-[#a69284]"
+                            className="text-[10px] font-mono px-1.5 py-0.5 bg-card border border-border rounded text-muted"
                           >
                             {tag}
                           </span>
@@ -367,12 +363,12 @@ export default function ServerBrowserModal({
                       </div>
 
                       {/* Server Address */}
-                      <div className="flex items-center gap-2 text-xs font-mono text-[#a69284] mb-1">
-                        <span className="text-[#f55e1d] font-bold">IP:</span>
-                        <code className="text-[#ede2d8] bg-[#120e0c] px-1.5 py-0.5 rounded border border-[#2b2019] select-all">{server.address}</code>
+                      <div className="flex items-center gap-2 text-xs font-mono text-muted mb-1">
+                        <span className="text-primary font-bold">IP:</span>
+                        <code className="text-text bg-background px-1.5 py-0.5 rounded border border-card-hover select-all">{server.address}</code>
                         <button
                           onClick={() => handleCopyAddress(server.id, server.address)}
-                          className="p-1 hover:text-white text-[#a69284] transition-colors"
+                          className="p-1 hover:text-white text-muted transition-colors"
                           title="Скопировать адрес"
                         >
                           {copiedId === server.id ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
@@ -380,19 +376,19 @@ export default function ServerBrowserModal({
                       </div>
 
                       {/* MOTD / Description */}
-                      <p className="text-xs text-[#a69284] line-clamp-1">
+                      <p className="text-xs text-muted line-clamp-1">
                         {server.partnerDesc || ping?.result?.motd_clean || "Minecraft сервер"}
                       </p>
                     </div>
                   </div>
 
                   {/* Right stats & actions */}
-                  <div className="flex items-center justify-between sm:justify-end gap-4 w-full sm:w-auto shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#33241b]">
+                  <div className="flex items-center justify-between sm:justify-end gap-4 w-full sm:w-auto shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-border">
                     {/* Live Ping Status */}
                     <div className="flex flex-col items-start sm:items-end text-xs font-mono">
                       {isLoading ? (
-                        <span className="flex items-center gap-1.5 text-[#a69284]">
-                          <RefreshCw size={12} className="animate-spin text-[#f55e1d]" /> Сканирование...
+                        <span className="flex items-center gap-1.5 text-muted">
+                          <RefreshCw size={12} className="animate-spin text-primary" /> Сканирование...
                         </span>
                       ) : isOnline ? (
                         <>
@@ -400,20 +396,20 @@ export default function ServerBrowserModal({
                             <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block shadow-[0_0_6px_#34d399] animate-pulse"></span>
                             <span>{ping?.result?.players_online ?? 0} / {ping?.result?.players_max ?? 0}</span>
                           </div>
-                          <div className="flex items-center gap-1.5 text-[11px] text-[#a69284]">
+                          <div className="flex items-center gap-1.5 text-[11px] text-muted">
                             <Wifi size={11} />
-                            <span className={getLatencyColor(ping?.result?.latency_ms)}>
-                              {ping?.result?.latency_ms ? `${ping.result.latency_ms} ms` : "OK"}
+                            <span title="Время TCP-подключения к серверу" className={getLatencyColor(ping?.result?.latency_ms)}>
+                              {ping?.result?.latency_ms != null ? `${ping.result.latency_ms} ms` : "OK"}
                             </span>
                             {ping?.result?.version && (
-                              <span className="text-[#78675c]">• {ping.result.version}</span>
+                              <span className="text-muted">• {ping.result.version}</span>
                             )}
                           </div>
                         </>
                       ) : (
-                        <div className="flex items-center gap-1.5 text-[#78675c]">
-                          <span className="w-2 h-2 rounded-full bg-[#523e32] inline-block"></span>
-                          <span>Офлайн</span>
+                        <div className="flex items-center gap-1.5 text-muted">
+                          <span className="w-2 h-2 rounded-full bg-[color:var(--rp-border-highlight)] inline-block"></span>
+                          <span>{ping?.result ? "Офлайн" : "Статус неизвестен"}</span>
                         </div>
                       )}
                     </div>
@@ -433,7 +429,7 @@ export default function ServerBrowserModal({
                       {server.isCustom && (
                         <button
                           onClick={() => handleDeleteServer(server.id)}
-                          className="p-2 text-[#a69284] hover:text-red-400 transition-colors bg-[#201813] border border-[#382921] hover:border-red-900/50 rounded"
+                          className="p-2 text-muted hover:text-red-400 transition-colors bg-card border border-border hover:border-red-900/50 rounded"
                           title="Удалить сервер"
                         >
                           <Trash2 size={14} />
@@ -449,13 +445,13 @@ export default function ServerBrowserModal({
 
         {/* Footer */}
         <div className="deck-modal-footer">
-          <span className="text-xs font-mono text-[#a69284] flex items-center gap-2">
-            <span className="w-1.5 h-1.5 bg-[#f55e1d] rounded-full" />
+          <span className="text-xs font-mono text-muted flex items-center gap-2">
+            <span className="w-1.5 h-1.5 bg-primary rounded-full" />
             Клик по кнопке «Играть» автоматически запустит выбранную сборку с прямым входом на сервер.
           </span>
           <button
             onClick={onClose}
-            className="px-4 py-1.5 bg-[#251c16] hover:bg-[#33261f] text-white border border-[#3d2b20] hover:border-[#553b2d] rounded text-xs font-bold transition-colors font-mono"
+            className="px-4 py-1.5 bg-card hover:bg-border text-white border border-border hover:border-[color:var(--rp-border-highlight)] rounded text-xs font-bold transition-colors font-mono"
           >
             Закрыть
           </button>

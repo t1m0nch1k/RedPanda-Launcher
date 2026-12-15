@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { THEMES, applyFullTheme } from "../lib/theme";
 import CustomizationTab from "./CustomizationTab";
@@ -72,6 +72,9 @@ interface SettingsModalProps {
 export default function SettingsModal({ onClose, onSettingsChanged, onOpenUpdateModal }: SettingsModalProps) {
   const { t, i18n } = useTranslation();
   const [settings, setSettings] = useState<AppSettings | null>(null);
+  const draft = useRef<AppSettings | null>(null);
+  const persisted = useRef<AppSettings | null>(null);
+  const pendingSave = useRef(Promise.resolve());
   const [javas, setJavas] = useState<JavaInstallation[]>([]);
   const [isSearchingJava, setIsSearchingJava] = useState(false);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
@@ -105,6 +108,8 @@ export default function SettingsModal({ onClose, onSettingsChanged, onOpenUpdate
   const loadSettings = async () => {
     try {
       const data: AppSettings = await invoke("get_settings");
+      draft.current = data;
+      persisted.current = data;
       setSettings(data);
       applyFullTheme(data);
       if (data.sound_effects !== undefined) {
@@ -114,23 +119,38 @@ export default function SettingsModal({ onClose, onSettingsChanged, onOpenUpdate
         });
       }
     } catch (e) {
-      console.error("Failed to load settings", e);
+      toast.error(t("common.error") + " " + String(e));
+      onClose();
     }
   };
 
-  const saveSettings = async (newSettings: AppSettings) => {
-    try {
-      await invoke("save_settings", { settings: newSettings });
-      setSettings(newSettings);
-      onSettingsChanged?.();
-    } catch (e) {
-      console.error("Failed to save settings", e);
-    }
+  const saveSettings = (newSettings: AppSettings) => {
+    pendingSave.current = pendingSave.current.then(async () => {
+      try {
+        const discordChanged = persisted.current?.discord_rpc !== newSettings.discord_rpc;
+        await invoke("save_settings", { settings: newSettings });
+        persisted.current = newSettings;
+        if (discordChanged) {
+          await invoke("init_discord", { enabled: newSettings.discord_rpc }).catch(error => {
+            toast.error(t("common.error") + " " + String(error));
+          });
+        }
+        if (draft.current === newSettings) onSettingsChanged?.();
+      } catch (error) {
+        if (draft.current === newSettings && persisted.current) {
+          draft.current = persisted.current;
+          setSettings(persisted.current);
+          onSettingsChanged?.();
+        }
+        toast.error(t("common.error") + " " + String(error));
+      }
+    });
   };
 
   const updateSettingsBatch = (partial: Partial<AppSettings>) => {
-    if (!settings) return;
-    const newSettings = { ...settings, ...partial };
+    if (!draft.current) return;
+    const newSettings = { ...draft.current, ...partial };
+    draft.current = newSettings;
     applyFullTheme(newSettings);
     if (newSettings.sound_effects !== undefined) {
       updateSoundConfig({
@@ -169,8 +189,8 @@ export default function SettingsModal({ onClose, onSettingsChanged, onOpenUpdate
         {/* Header */}
         <div className="deck-modal-header">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 bg-[#291b14] border border-[#f55e1d]/40 rounded flex items-center justify-center text-primary shrink-0 shadow-[0_0_12px_rgba(245,94,29,0.2)]">
-              <Settings size={18} className="text-[#f55e1d]" />
+            <div className="w-9 h-9 bg-card-hover border border-primary/40 rounded flex items-center justify-center text-primary shrink-0 shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.2)]">
+              <Settings size={18} className="text-primary" />
             </div>
             <div>
               <span className="deck-modal-eyebrow">REDPANDA / SYSTEM CONFIG</span>
@@ -187,55 +207,55 @@ export default function SettingsModal({ onClose, onSettingsChanged, onOpenUpdate
         {/* Content */}
         <div className="flex flex-1 overflow-hidden">
           {/* Sidebar */}
-          <div className="w-52 bg-[#17120e] border-r border-[#33241b] p-3 flex flex-col gap-1.5 shrink-0">
+          <div className="w-52 bg-background border-r border-border p-3 flex flex-col gap-1.5 shrink-0">
             <button 
               onClick={() => { playUiClick("tab"); setActiveTab("general"); }}
               className={`flex items-center gap-3 px-3.5 py-2.5 rounded text-xs font-mono font-bold transition-all text-left ${
                 activeTab === "general"
-                  ? "bg-gradient-to-r from-[#2e1d15] to-[#201611] border border-[#f55e1d]/50 text-white shadow-[0_0_12px_rgba(245,94,29,0.15)]"
-                  : "text-[#a69284] hover:text-white hover:bg-[#201813] border border-transparent"
+                  ? "bg-gradient-to-r from-card-hover to-card border border-primary/50 text-white shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.15)]"
+                  : "text-muted hover:text-white hover:bg-card border border-transparent"
               }`}
             >
-              <Monitor size={16} className={activeTab === "general" ? "text-[#f55e1d]" : "text-[#78675c]"} />
+              <Monitor size={16} className={activeTab === "general" ? "text-primary" : "text-muted"} />
               {t("settings.tab_general", "Общие")}
             </button>
             <button 
               onClick={() => { playUiClick("tab"); setActiveTab("java"); }}
               className={`flex items-center gap-3 px-3.5 py-2.5 rounded text-xs font-mono font-bold transition-all text-left ${
                 activeTab === "java"
-                  ? "bg-gradient-to-r from-[#2e1d15] to-[#201611] border border-[#f55e1d]/50 text-white shadow-[0_0_12px_rgba(245,94,29,0.15)]"
-                  : "text-[#a69284] hover:text-white hover:bg-[#201813] border border-transparent"
+                  ? "bg-gradient-to-r from-card-hover to-card border border-primary/50 text-white shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.15)]"
+                  : "text-muted hover:text-white hover:bg-card border border-transparent"
               }`}
             >
-              <Cpu size={16} className={activeTab === "java" ? "text-[#f55e1d]" : "text-[#78675c]"} />
+              <Cpu size={16} className={activeTab === "java" ? "text-primary" : "text-muted"} />
               {t("settings.tab_java", "Java и ОЗУ")}
             </button>
             <button 
               onClick={() => { playUiClick("tab"); setActiveTab("customization"); }}
               className={`flex items-center gap-3 px-3.5 py-2.5 rounded text-xs font-mono font-bold transition-all text-left ${
                 activeTab === "customization"
-                  ? "bg-gradient-to-r from-[#2e1d15] to-[#201611] border border-[#f55e1d]/50 text-white shadow-[0_0_12px_rgba(245,94,29,0.15)]"
-                  : "text-[#a69284] hover:text-white hover:bg-[#201813] border border-transparent"
+                  ? "bg-gradient-to-r from-card-hover to-card border border-primary/50 text-white shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.15)]"
+                  : "text-muted hover:text-white hover:bg-card border border-transparent"
               }`}
             >
-              <Palette size={16} className={activeTab === "customization" ? "text-[#f55e1d]" : "text-[#78675c]"} />
+              <Palette size={16} className={activeTab === "customization" ? "text-primary" : "text-muted"} />
               Кастомизация
             </button>
             <button 
               onClick={() => { playUiClick("tab"); setActiveTab("integrations"); }}
               className={`flex items-center gap-3 px-3.5 py-2.5 rounded text-xs font-mono font-bold transition-all text-left ${
                 activeTab === "integrations"
-                  ? "bg-gradient-to-r from-[#2e1d15] to-[#201611] border border-[#f55e1d]/50 text-white shadow-[0_0_12px_rgba(245,94,29,0.15)]"
-                  : "text-[#a69284] hover:text-white hover:bg-[#201813] border border-transparent"
+                  ? "bg-gradient-to-r from-card-hover to-card border border-primary/50 text-white shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.15)]"
+                  : "text-muted hover:text-white hover:bg-card border border-transparent"
               }`}
             >
-              <Code size={16} className={activeTab === "integrations" ? "text-[#f55e1d]" : "text-[#78675c]"} />
+              <Code size={16} className={activeTab === "integrations" ? "text-primary" : "text-muted"} />
               Интеграции
             </button>
           </div>
 
           {/* Main Panel */}
-          <div className="flex-1 p-6 overflow-y-auto custom-scrollbar bg-[#1a1410]">
+          <div className="flex-1 p-6 overflow-y-auto custom-scrollbar bg-card">
             
             {activeTab === "general" && (
               <div className="flex flex-col gap-8">
@@ -282,11 +302,11 @@ export default function SettingsModal({ onClose, onSettingsChanged, onOpenUpdate
                       return (
                         <button
                           key={th.id}
-                          onClick={() => updateSetting("theme", th.id)}
+                          onClick={() => updateSettingsBatch({ theme: th.id, ...(th.id === "custom" ? {} : { accent_color: th.previewAccent }) })}
                           className={`p-2.5 brutalist-border flex items-center gap-2.5 text-xs font-semibold transition-all ${
                             isActive 
-                              ? "bg-primary text-background border-primary shadow-[0_0_12px_rgba(245,94,29,0.25)] font-bold" 
-                              : "bg-background text-muted hover:text-white hover:border-[#4d3a2f]"
+                              ? "bg-primary text-background border-primary shadow-[0_0_12px_rgb(var(--color-primary-rgb)_/_0.25)] font-bold"
+                              : "bg-background text-muted hover:text-white hover:border-[color:var(--rp-border-highlight)]"
                           }`}
                         >
                           <span 

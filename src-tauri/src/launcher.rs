@@ -104,14 +104,9 @@ async fn launch_game_internal(
     // Guard от повторного запуска той же сборки: две JVM параллельно пишут в
     // saves/ (порча миров) и усекают общий latest.log. Реестр в runstate.rs
     // переживает перезапуск лаунчера и проверяет живость PID.
-    if crate::runstate::is_instance_running(&app, &instance_id) {
-        return Err(
-            "Сборка уже запущена. Дождитесь выхода из игры перед повторным запуском.".to_string(),
-        );
-    }
+    let _preparation = crate::runstate::reserve_launch(&app, &instance_id)?;
     crate::runstate::record_game_start(&app, &instance_id);
-    // Если запуск не дошёл до явления игры (~/установка/аккаунт падают) —
-    // запись «starting» удаляем; в случае успеха её закрывает учётом PID.
+
     let mut run_entry = GameRunEntry {
         app: app.clone(),
         instance_id: instance_id.clone(),
@@ -121,6 +116,8 @@ async fn launch_game_internal(
     // Load settings
     let settings = crate::settings::get_settings(app.clone())?;
 
+    let exit_when_game_finishes = exit_when_game_finishes
+        || (!hide_window_during_game && settings.launch_behavior == "close");
     // Find instance settings
     let instances = crate::instances::get_instances(app.clone()).await?;
     let instance_data = instances
@@ -131,12 +128,16 @@ async fn launch_game_internal(
     let loader_type = instance_data.loader_type.clone();
     let mut loader_version = instance_data.loader_version.clone();
 
+    if loader_type == "NeoForge"
+        && !loader_version.is_empty()
+        && crate::versions::neoforge_game_version(&loader_version).as_deref()
+            != Some(version.as_str())
+    {
+        return Err(format!("NeoForge {loader_version} не подходит для Minecraft {version}. Выберите совместимый загрузчик в настройках сборки."));
+    }
     if loader_type != "Vanilla" && loader_version.trim().is_empty() {
         if settings.offline_mode {
-            log::warn!(
-                "Instance '{}' has empty loader_version but offline_mode is on; skipping auto-resolution.",
-                instance_id
-            );
+            return Err("Версия загрузчика не задана. Выберите её в настройках сборки перед запуском без сети.".into());
         } else {
             log::warn!(
                 "Instance '{}' has empty loader_version! Attempting auto-resolution...",
@@ -150,35 +151,7 @@ async fn launch_game_internal(
                 }
             }
             if loader_version.trim().is_empty() {
-                loader_version = match loader_type.as_str() {
-                    "Fabric" => "0.16.10".to_string(),
-                    "Quilt" => "0.27.1".to_string(),
-                    "Forge" => {
-                        if version == "1.16.5" {
-                            "36.2.39".to_string()
-                        } else if version == "1.12.2" {
-                            "14.23.5.2860".to_string()
-                        } else if version == "1.18.2" {
-                            "40.2.14".to_string()
-                        } else if version == "1.19.2" {
-                            "43.3.0".to_string()
-                        } else if version == "1.20.1" {
-                            "47.3.0".to_string()
-                        } else {
-                            "".to_string()
-                        }
-                    }
-                    "NeoForge" => {
-                        if version.starts_with("1.21") {
-                            "21.1.72".to_string()
-                        } else if version.starts_with("1.20.6") {
-                            "20.6.119".to_string()
-                        } else {
-                            "20.4.80".to_string()
-                        }
-                    }
-                    _ => "".to_string(),
-                };
+                return Err("Не удалось определить совместимый загрузчик. Выберите его в настройках сборки.".into());
             }
             if !loader_version.trim().is_empty() {
                 log::info!(
@@ -195,6 +168,11 @@ async fn launch_game_internal(
 
     let min_mem = instance_data.min_memory.unwrap_or(settings.min_memory);
     let max_mem = instance_data.max_memory.unwrap_or(settings.max_memory);
+    if min_mem < 256 || max_mem < min_mem || max_mem > 65_536 {
+        return Err(format!(
+            "Некорректный диапазон памяти: {min_mem}–{max_mem} МБ"
+        ));
+    }
     let window_width = instance_data.window_width.unwrap_or(settings.window_width);
     let window_height = instance_data
         .window_height
@@ -224,7 +202,6 @@ async fn launch_game_internal(
     };
 
     let mut instance = VersionBuilder::new(&instance_id, loader, &loader_version, &version);
-    instance = configure_custom_java(instance, &java_path_str, &version);
 
     let event_bus = EventBus::new(1000);
     let mut rx = event_bus.subscribe();
@@ -232,14 +209,14 @@ async fn launch_game_internal(
     let instance_id_clone = instance_id.clone();
 
     tauri::async_runtime::spawn(async move {
-        let start_time = std::time::Instant::now();
+        let mut start_time = None;
 
         let mut log_file = dirs::data_dir().and_then(|mut d| {
             d.push("RedPandaLauncher");
             d.push(&instance_id_clone);
             d.push("logs");
             let _ = std::fs::create_dir_all(&d);
-            d.push("latest.log");
+            d.push("launcher-console.log");
             std::fs::OpenOptions::new()
                 .create(true)
                 .write(true)
@@ -248,7 +225,18 @@ async fn launch_game_internal(
                 .ok()
         });
 
-        while let Ok(event) = rx.next().await {
+        loop {
+            let event = match rx.next().await {
+                Ok(event) => event,
+                Err(lighty_event::EventReceiveError::Lagged { skipped }) => {
+                    log::warn!("Skipped {skipped} launcher events");
+                    continue;
+                }
+                Err(error) => {
+                    log::debug!("Launcher event receiver closed: {error}");
+                    break;
+                }
+            };
             // Also log console output and exits for debugging
             if let lighty_event::Event::ConsoleOutput(out) = &event {
                 if matches!(out.stream, lighty_event::ConsoleStream::Stderr) {
@@ -270,12 +258,13 @@ async fn launch_game_internal(
                 // Записываем PID в персистентный реестр (runstate.rs): он нужен
                 // для guard'ов запуска и деструктивных операций даже после
                 // перезапуска лаунчера.
+                start_time = Some(std::time::Instant::now());
                 crate::runstate::record_game_pid(&app_clone, &instance_id_clone, launch.pid);
             } else if let lighty_event::Event::InstanceExited(exit) = &event {
                 log::info!("[GAME] Instance exited with code: {:?}", exit.exit_code);
                 crate::runstate::record_game_exit(&app_clone, &instance_id_clone);
 
-                let elapsed = start_time.elapsed().as_secs();
+                let elapsed = start_time.map_or(0, |started| started.elapsed().as_secs());
                 if elapsed > 0 {
                     let _ = crate::instances::add_play_time(
                         app_clone.clone(),
@@ -293,7 +282,7 @@ async fn launch_game_internal(
                 );
 
                 if exit_when_game_finishes {
-                    log::info!("Direct launch game finished, exiting launcher process");
+                    log::info!("Game finished, exiting launcher process");
                     app_clone.exit(0);
                 } else {
                     // Reshow the launcher window when the game closes
@@ -340,10 +329,23 @@ async fn launch_game_internal(
         }
     }
 
+    if !settings.offline_mode
+        && account.account_type != "Offline"
+        && (account.needs_relogin || account.access_token.is_none() || account.uuid.is_none())
+    {
+        return Err("Сессия истекла. Войдите в аккаунт заново или выберите офлайн-режим.".into());
+    }
     let profile = if let (Some(token), Some(uuid)) = (account.access_token, account.uuid) {
         use lighty_launcher::auth::SecretString;
         let mut p = UserProfile::offline(username.clone(), uuid);
         p.access_token = Some(SecretString::from(token));
+        if account.account_type == "Microsoft" {
+            p.xuid = account.xuid.clone();
+            p.provider = lighty_launcher::auth::AuthProvider::Microsoft {
+                client_id: crate::accounts::MICROSOFT_CLIENT_ID.to_owned(),
+                refresh_token: None,
+            };
+        }
         p
     } else {
         let mut auth = OfflineAuth::new(&username);
@@ -352,12 +354,25 @@ async fn launch_game_internal(
             .map_err(|e| format!("Auth error: {}", e))?
     };
 
-    let _launch_behavior = settings.launch_behavior.clone();
-
     // Build launch configuration
     let builder = instance
         .launch(&profile, JavaDistribution::Temurin)
         .with_event_bus(&event_bus);
+    let builder = if java_path_str.trim().is_empty() {
+        builder
+    } else {
+        let path = std::path::PathBuf::from(java_path_str.trim());
+        let executable = if path.is_dir() {
+            path.join("bin")
+                .join(if cfg!(windows) { "java.exe" } else { "java" })
+        } else {
+            path
+        };
+        if !executable.is_file() {
+            return Err("Выбранный исполняемый файл Java не найден".into());
+        }
+        builder.with_java_executable(executable)
+    };
 
     let mut jvm_builder = builder
         .with_jvm_options()
@@ -409,19 +424,24 @@ async fn launch_game_internal(
                     jvm_builder = jvm_builder.set(flag_key, "");
                 }
                 Err(e) => {
-                    log::warn!("Could not inject authlib-injector: {}", e);
+                    return Err(format!(
+                        "Не удалось подготовить вход Ely.by (authlib-injector): {e}"
+                    ));
                 }
             }
         }
     }
 
-    if account.account_type == "ElyBy" || account.account_type == "Offline" {
+    if !settings.offline_mode
+        && (account.account_type == "ElyBy" || account.account_type == "Offline")
+    {
         if let Err(e) = crate::engine::skins::ensure_modded_skin_support(
             &app,
             &instance_id,
             &account.account_type,
             &account.id,
             &username,
+            true,
         )
         .await
         {
@@ -495,7 +515,16 @@ async fn launch_game_internal(
             if port_number == 0 {
                 return Err("Некорректный порт сервера".to_string());
             }
-            arg_builder = arg_builder.set("server", host).set("port", *port);
+            let mut numbers = version.split('.');
+            let major = numbers.next().and_then(|number| number.parse::<u32>().ok());
+            let minor = numbers.next().and_then(|number| number.parse::<u32>().ok());
+            if major.is_some_and(|number| number >= 26)
+                || (major == Some(1) && minor.is_some_and(|number| number >= 20))
+            {
+                arg_builder = arg_builder.set("quickPlayMultiplayer", format!("{host}:{port}"));
+            } else {
+                arg_builder = arg_builder.set("server", host).set("port", *port);
+            }
         }
     }
 
@@ -511,6 +540,7 @@ async fn launch_game_internal(
             log::info!("Backing up worlds for instance {}...", instance_id);
             if let Err(e) = crate::backup::backup_saves(&inst_path) {
                 log::error!("Failed to backup worlds: {}", e);
+                let _ = app.emit("world-backup-failed", e);
             } else {
                 log::info!("Worlds backup completed.");
             }
@@ -523,6 +553,11 @@ async fn launch_game_internal(
             // Игра живёт в персистентном реестре (PID записан слушателем
             // InstanceLaunched); запись «starting» теперь не нужна.
             run_entry.keep_running_entry();
+            if let Err(error) =
+                crate::instances::update_instance_played(app.clone(), instance_id.clone()).await
+            {
+                log::warn!("Could not record last played time: {error}");
+            }
 
             let _ = crate::discord::set_discord_activity(
                 app.clone(),
@@ -546,12 +581,13 @@ async fn launch_game_internal(
                 });
             }
 
-            if hide_window_during_game || settings.launch_behavior == "hide" {
+            if hide_window_during_game
+                || exit_when_game_finishes
+                || settings.launch_behavior == "hide"
+            {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.hide();
                 }
-            } else if settings.launch_behavior == "close" {
-                app.exit(0);
             }
             Ok(())
         }
@@ -595,97 +631,6 @@ fn copy_natives_to_local_appdata(
     Some(dir)
 }
 
-fn configure_custom_java(
-    instance: VersionBuilder<Loader>,
-    java_path_str: &str,
-    mc_version: &str,
-) -> VersionBuilder<Loader> {
-    let trimmed = java_path_str.trim();
-    if trimmed.is_empty() {
-        // By default, lighty-launcher manages JRE downloads automatically in AppData/Roaming/RedPandaLauncher/jre
-        return instance;
-    }
-
-    let custom_path = std::path::PathBuf::from(trimmed);
-    if !custom_path.exists() {
-        log::warn!(
-            "Custom java path {:?} does not exist, using auto-downloaded JRE",
-            custom_path
-        );
-        return instance;
-    }
-
-    // Determine the java executable and JDK root directory
-    let (java_exe, jdk_root) = if custom_path.is_file() {
-        let exe = custom_path.clone();
-        let root = custom_path
-            .parent()
-            .and_then(|bin| {
-                if bin
-                    .file_name()
-                    .is_some_and(|n| n.eq_ignore_ascii_case("bin"))
-                {
-                    bin.parent().map(|p| p.to_path_buf())
-                } else {
-                    Some(bin.to_path_buf())
-                }
-            })
-            .unwrap_or_else(|| custom_path.clone());
-        (exe, root)
-    } else {
-        (
-            custom_path.join("bin").join("java.exe"),
-            custom_path.clone(),
-        )
-    };
-
-    if !java_exe.exists() {
-        log::warn!(
-            "java.exe not found at {:?}, using auto-downloaded JRE",
-            java_exe
-        );
-        return instance;
-    }
-
-    // Prepare custom JRE folder structure expected by lighty:
-    // <custom_jre_base>/temurin_<java_version>/custom/bin/java.exe
-    let java_version = crate::java::get_required_java_version(mc_version);
-    if let Some(appdata) = dirs::data_dir() {
-        let custom_jre_base = appdata.join("RedPandaLauncher").join("custom_jre");
-        let version_folder = custom_jre_base.join(format!("temurin_{}", java_version));
-        let custom_link = version_folder.join("custom");
-
-        let _ = std::fs::create_dir_all(&version_folder);
-
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            if custom_link.exists() {
-                let _ = std::fs::remove_dir_all(&custom_link);
-            }
-            let cmd_res = std::process::Command::new("cmd")
-                .creation_flags(0x08000000)
-                .args([
-                    "/C",
-                    "mklink",
-                    "/J",
-                    &custom_link.to_string_lossy(),
-                    &jdk_root.to_string_lossy(),
-                ])
-                .output();
-
-            if let Ok(output) = cmd_res {
-                if output.status.success() && custom_link.join("bin").join("java.exe").exists() {
-                    log::info!("Successfully linked custom Java to {:?}", custom_link);
-                    return instance.with_custom_java_dir(custom_jre_base);
-                }
-            }
-        }
-    }
-
-    instance
-}
-
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct ServerPingResult {
     pub online: bool,
@@ -726,63 +671,59 @@ pub async fn ping_minecraft_server(address: String) -> Result<ServerPingResult, 
         .pop_if_empty()
         .push(clean_addr);
 
-    let start_time = std::time::Instant::now();
-
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()
-        .map_err(|e| e.to_string())?;
+        .map_err(|error| error.to_string())?;
+    let json = client
+        .get(url)
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|error| error.to_string())?
+        .json::<serde_json::Value>()
+        .await
+        .map_err(|error| error.to_string())?;
+    let online = json["online"]
+        .as_bool()
+        .ok_or("Сервис мониторинга вернул неполный ответ")?;
+    let latency_ms = if online {
+        let endpoint = if clean_addr.contains(':') {
+            clean_addr.to_string()
+        } else {
+            format!("{clean_addr}:25565")
+        };
+        let started = std::time::Instant::now();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            tokio::net::TcpStream::connect(endpoint),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .map(|_| started.elapsed().as_millis() as u64)
+    } else {
+        None
+    };
+    let host = json["host"].as_str().unwrap_or(clean_addr).to_string();
+    let port = json["port"].as_u64().unwrap_or(25565) as u16;
+    let version = json["version"]["name_clean"]
+        .as_str()
+        .map(|s| s.to_string());
+    let players_online = json["players"]["online"].as_u64();
+    let players_max = json["players"]["max"].as_u64();
+    let motd_clean = json["motd"]["clean"].as_str().map(|s| s.to_string());
+    let icon = json["icon"].as_str().map(|s| s.to_string());
 
-    match client.get(url).send().await {
-        Ok(res) => {
-            let latency = start_time.elapsed().as_millis() as u64;
-            if let Ok(json) = res.json::<serde_json::Value>().await {
-                let online = json["online"].as_bool().unwrap_or(false);
-                let host = json["host"].as_str().unwrap_or(clean_addr).to_string();
-                let port = json["port"].as_u64().unwrap_or(25565) as u16;
-                let version = json["version"]["name_clean"]
-                    .as_str()
-                    .map(|s| s.to_string());
-                let players_online = json["players"]["online"].as_u64();
-                let players_max = json["players"]["max"].as_u64();
-                let motd_clean = json["motd"]["clean"].as_str().map(|s| s.to_string());
-                let icon = json["icon"].as_str().map(|s| s.to_string());
-
-                Ok(ServerPingResult {
-                    online,
-                    host,
-                    port,
-                    version,
-                    players_online,
-                    players_max,
-                    motd_clean,
-                    icon,
-                    latency_ms: if online { Some(latency) } else { None },
-                })
-            } else {
-                Ok(ServerPingResult {
-                    online: false,
-                    host: clean_addr.to_string(),
-                    port: 25565,
-                    version: None,
-                    players_online: None,
-                    players_max: None,
-                    motd_clean: None,
-                    icon: None,
-                    latency_ms: None,
-                })
-            }
-        }
-        Err(_) => Ok(ServerPingResult {
-            online: false,
-            host: clean_addr.to_string(),
-            port: 25565,
-            version: None,
-            players_online: None,
-            players_max: None,
-            motd_clean: None,
-            icon: None,
-            latency_ms: None,
-        }),
-    }
+    Ok(ServerPingResult {
+        online,
+        host,
+        port,
+        version,
+        players_online,
+        players_max,
+        motd_clean,
+        icon,
+        latency_ms,
+    })
 }

@@ -10,7 +10,6 @@ pub mod engine;
 pub mod errors;
 pub mod import;
 pub mod instances;
-pub mod java;
 pub mod launcher;
 mod modrinth;
 mod oauth;
@@ -46,6 +45,19 @@ pub fn run() {
         }
     }
 
+    let archive = if direct_instance.is_none() {
+        args.iter()
+            .skip(1)
+            .find(|arg| {
+                std::path::Path::new(arg)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("mrpack"))
+            })
+            .cloned()
+    } else {
+        None
+    };
+
     #[cfg(windows)]
     if !acquire_single_instance() {
         // Другой экземпляр уже работает. Запуск с ярлыка не поднимает второй процесс:
@@ -53,6 +65,12 @@ pub fn run() {
         if let Some(instance_id) = direct_instance.take() {
             if let Err(error) = request_direct_launch(&instance_id) {
                 log::error!("Не удалось передать запрос прямого запуска: {error}");
+            }
+        }
+        if let Some(path) = archive {
+            let result = request_archive_import(path);
+            if let Err(error) = result {
+                log::error!("Не удалось передать архив: {error}");
             }
         }
         return;
@@ -72,6 +90,10 @@ pub fn run() {
 
             #[cfg(windows)]
             start_direct_launch_watcher(app.handle().clone());
+
+            if let Some(path) = archive {
+                start_archive_import(app.handle().clone(), path);
+            }
 
             if let Some(instance_id) = direct_instance_clone {
                 if let Some(window) = app.get_webview_window("main") {
@@ -154,6 +176,8 @@ pub fn run() {
             instances::install_resourcepack_zip,
             instances::install_shader_zip,
             import::import_mrpack,
+            import::import_modpack_archive,
+            import::import_loose_pack,
             import::import_curseforge_pack,
             import::is_curseforge_pack,
             discord::init_discord,
@@ -249,11 +273,43 @@ fn start_shutdown_listener(app: tauri::AppHandle) {
     });
 }
 
+fn start_archive_import(app: tauri::AppHandle, path: String) {
+    tauri::async_runtime::spawn(async move {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        if let Err(error) = crate::import::import_modpack_archive(app.clone(), path).await {
+            use tauri_plugin_dialog::DialogExt;
+            app.dialog()
+                .message(error)
+                .title("Ошибка импорта модпака")
+                .show(|_| {});
+        }
+    });
+}
+
+#[cfg(windows)]
+fn request_archive_import(path: String) -> Result<(), String> {
+    let path = std::fs::canonicalize(path).map_err(|error| error.to_string())?;
+    let payload = serde_json::json!({
+        "instance_id": "",
+        "archive": path,
+        "requested_at": std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs(),
+    });
+    crate::storage::atomic_write(
+        &direct_launch_request_path()?,
+        payload.to_string().as_bytes(),
+    )
+}
+
 /// Запрос прямого запуска, который второй процесс оставляет работающему лаунчеру.
 #[cfg(windows)]
 #[derive(serde::Serialize, serde::Deserialize)]
 struct DirectLaunchRequest {
     instance_id: String,
+    archive: Option<String>,
     requested_at: u64,
 }
 
@@ -314,16 +370,20 @@ fn start_direct_launch_watcher(app: tauri::AppHandle) {
                 continue;
             }
         };
-        if crate::security::validate_instance_id(&request.instance_id).is_err() {
-            log::warn!("Запрос прямого запуска содержит недопустимый идентификатор сборки");
-            continue;
-        }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|elapsed| elapsed.as_secs())
             .unwrap_or(0);
         if now.saturating_sub(request.requested_at) > DIRECT_LAUNCH_REQUEST_TTL_SECONDS {
             log::warn!("Пропущен устаревший запрос прямого запуска");
+            continue;
+        }
+        if let Some(path) = request.archive {
+            start_archive_import(app.clone(), path);
+            continue;
+        }
+        if crate::security::validate_instance_id(&request.instance_id).is_err() {
+            log::warn!("Запрос прямого запуска содержит недопустимый идентификатор сборки");
             continue;
         }
         if FORWARDED_LAUNCH_ACTIVE.swap(true, Ordering::SeqCst) {

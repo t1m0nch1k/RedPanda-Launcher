@@ -76,8 +76,13 @@ pub fn read_screenshot_data_url(instance_id: &str, filename: &str) -> Result<Str
     }
 
     let bytes = fs::read(file).map_err(|e| e.to_string())?;
+    let mime = if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        "image/jpeg"
+    } else {
+        "image/png"
+    };
     Ok(format!(
-        "data:image/png;base64,{}",
+        "data:{mime};base64,{}",
         base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &bytes)
     ))
 }

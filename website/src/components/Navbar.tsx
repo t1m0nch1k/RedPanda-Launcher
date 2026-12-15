@@ -17,7 +17,7 @@ import {
   IconHome
 } from "@tabler/icons-react";
 
-const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? "0.3.7";
+const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? "0.3.8";
 
 export function Navbar() {
   const pathname = usePathname();

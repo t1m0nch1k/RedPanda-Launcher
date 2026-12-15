@@ -3,13 +3,13 @@
 
 //! Launch builder for game arguments and JVM options.
 
-use std::collections::{HashMap, HashSet};
+use crate::arguments::Arguments;
+use crate::errors::InstallerResult;
+use crate::installer::Installer;
 use lighty_auth::UserProfile;
 use lighty_java::JavaDistribution;
-use crate::errors::InstallerResult;
-use lighty_loaders::types::{VersionInfo, Loader, LoaderExtensions};
-use crate::arguments::Arguments;
-use crate::installer::Installer;
+use lighty_loaders::types::{Loader, LoaderExtensions, VersionInfo};
+use std::collections::{HashMap, HashSet};
 
 #[cfg(feature = "events")]
 use lighty_event::EventBus;
@@ -19,6 +19,7 @@ pub struct LaunchBuilder<'a, T> {
     pub(crate) version: &'a mut T,
     pub(crate) profile: &'a UserProfile,
     pub(crate) java_distribution: JavaDistribution,
+    java_executable: Option<std::path::PathBuf>,
     pub(crate) jvm_overrides: HashMap<String, String>,
     pub(crate) jvm_removals: HashSet<String>,
     pub(crate) arg_overrides: HashMap<String, String>,
@@ -46,6 +47,7 @@ where
             version,
             profile,
             java_distribution,
+            java_executable: None,
             jvm_overrides: HashMap::new(),
             jvm_removals: HashSet::new(),
             arg_overrides: HashMap::new(),
@@ -54,6 +56,11 @@ where
             #[cfg(feature = "events")]
             event_bus: None,
         }
+    }
+
+    pub fn with_java_executable(mut self, executable: std::path::PathBuf) -> Self {
+        self.java_executable = Some(executable);
+        self
     }
 
     /// Set an event bus to receive download progress events
@@ -174,6 +181,7 @@ where
             self.version,
             self.profile,
             self.java_distribution,
+            self.java_executable.as_deref(),
             &self.jvm_overrides,
             &self.jvm_removals,
             &self.arg_overrides,
@@ -332,12 +340,24 @@ where
 
         // Known launch placeholder keys (overrides target the variable map)
         const KNOWN_PLACEHOLDERS: &[&str] = &[
-            "auth_player_name", "auth_uuid", "auth_access_token", "auth_xuid",
-            "clientid", "user_type", "user_properties",
-            "version_name", "version_type",
-            "game_directory", "assets_root", "natives_directory", "library_directory",
-            "assets_index_name", "launcher_name", "launcher_version",
-            "classpath", "classpath_separator",
+            "auth_player_name",
+            "auth_uuid",
+            "auth_access_token",
+            "auth_xuid",
+            "clientid",
+            "user_type",
+            "user_properties",
+            "version_name",
+            "version_type",
+            "game_directory",
+            "assets_root",
+            "natives_directory",
+            "library_directory",
+            "assets_index_name",
+            "launcher_name",
+            "launcher_version",
+            "classpath",
+            "classpath_separator",
         ];
 
         // Known placeholders are recorded as substitutions
@@ -403,4 +423,3 @@ where
         parent
     }
 }
-

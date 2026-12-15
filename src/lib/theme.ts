@@ -376,11 +376,10 @@ export const MASCOT_MODE_OPTIONS: MascotModeOption[] = [
  * Applies custom accent color variables to root document
  */
 export const applyAccentColor = (hex: string, glowIntensity: string = "medium") => {
-  if (!hex || !hex.startsWith("#") || hex.length !== 7) return;
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return;
   const r = parseInt(hex.slice(1, 3), 16);
   const g = parseInt(hex.slice(3, 5), 16);
   const b = parseInt(hex.slice(5, 7), 16);
-  if (isNaN(r) || isNaN(g) || isNaN(b)) return;
 
   const rHover = Math.min(255, Math.round(r * 1.15 + 15));
   const gHover = Math.min(255, Math.round(g * 1.15 + 15));
@@ -405,6 +404,8 @@ export const applyAccentColor = (hex: string, glowIntensity: string = "medium") 
   const root = document.documentElement;
   root.style.setProperty("--color-primary", hex);
   root.style.setProperty("--color-primary-hover", hexHover);
+  root.style.setProperty("--color-primary-rgb", `${r} ${g} ${b}`);
+  root.style.setProperty("--color-primary-hover-rgb", `${rHover} ${gHover} ${bHover}`);
   root.style.setProperty("--color-primary-glow", rgbaGlow);
   root.style.setProperty("--rp-orange", hex);
   root.style.setProperty("--rp-orange-hover", hexHover);
@@ -470,7 +471,11 @@ export const applyFullTheme = (settings: {
   }
 
   // 3. Accent Color and Glow
-  applyAccentColor(settings.accent_color || "#F55E1D", settings.accent_glow_intensity || "medium");
+  const presetAccent = THEMES.find((option) => option.id === theme)?.previewAccent ?? "#F55E1D";
+  const savedAccent = settings.accent_color ?? "";
+  const accent = /^#[0-9a-f]{6}$/i.test(savedAccent) ? savedAccent : presetAccent;
+  root.toggleAttribute("data-accent-override", accent.toLowerCase() !== presetAccent.toLowerCase());
+  applyAccentColor(accent, settings.accent_glow_intensity || "medium");
 
   // 4. Corner Radius
   const radiusMap: Record<string, string> = {

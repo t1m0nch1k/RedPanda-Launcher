@@ -66,6 +66,7 @@ export default function StatusPage() {
     }
   ];
 
+  const statusStale = !!liveStatus && (!liveStatus.checkedAt || !(Date.now() - Date.parse(liveStatus.checkedAt) < 45 * 60_000));
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
       <Navbar />
@@ -92,7 +93,7 @@ export default function StatusPage() {
             <span className="w-3 h-3 rounded-full bg-sky-400"></span>
             <div>
               <p className="font-display font-bold text-base uppercase text-foreground">
-                {liveStatus ? "Состояние сервисов обновлено автоматически" : "Данные мониторинга пока недоступны"}
+                {statusStale ? "Данные мониторинга устарели" : liveStatus ? "Состояние сервисов обновлено автоматически" : "Данные мониторинга пока недоступны"}
               </p>
               <p className="text-muted text-xs">
                 {liveStatus?.checkedAt ? `Последняя проверка: ${new Date(liveStatus.checkedAt).toLocaleString("ru-RU")}` : "Статус отображается как Unknown, пока health-check не опубликовал данные."}
@@ -105,7 +106,7 @@ export default function StatusPage() {
         {/* Сетка сервисов */}
         <div className="space-y-4">
           {services.map((svc) => {
-            const status = liveStatus?.services?.[svc.id]?.status ?? "unknown";
+            const status = statusStale ? "unknown" : (liveStatus?.services?.[svc.id]?.status ?? "unknown");
             const statusLabel = { operational: "Operational", degraded: "Degraded", outage: "Outage", unknown: "Unknown" }[status];
             const statusClass = { operational: "bg-emerald-400", degraded: "bg-amber-400", outage: "bg-red-400", unknown: "bg-sky-400" }[status];
             return (

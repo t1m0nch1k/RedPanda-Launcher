@@ -54,7 +54,7 @@ export default function ChangelogPage() {
                   </span>
                 </div>
 
-                <a
+                {rel.downloadUrl && <a
                   href={rel.downloadUrl}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -62,7 +62,7 @@ export default function ChangelogPage() {
                 >
                   <IconDownload size={16} />
                   <span>Скачать setup ({rel.fileSize})</span>
-                </a>
+                </a>}
               </div>
 
               {/* Название и слоган */}
