@@ -1,13 +1,14 @@
 {
+  "checkedAt": "2026-12-17T07:37:24.6324573Z",
   "services": {
-    "elyby": {
-      "status": "outage"
-    },
     "modrinth": {
       "status": "outage"
     },
     "minecraft-auth": {
       "status": "operational"
+    },
+    "elyby": {
+      "status": "outage"
     },
     "curseforge": {
       "status": "unknown"
@@ -18,6 +19,5 @@
     "redpanda-cdn": {
       "status": "unknown"
     }
-  },
-  "checkedAt": "2026-12-17T01:18:14.8250630Z"
+  }
 }
