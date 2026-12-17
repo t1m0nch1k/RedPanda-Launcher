@@ -3,10 +3,10 @@
     "minecraft-auth": {
       "status": "operational"
     },
-    "modrinth": {
+    "elyby": {
       "status": "outage"
     },
-    "elyby": {
+    "modrinth": {
       "status": "outage"
     },
     "curseforge": {
@@ -19,5 +19,5 @@
       "status": "unknown"
     }
   },
-  "checkedAt": "2026-12-17T19:21:54.3531732Z"
+  "checkedAt": "2026-12-17T22:57:42.4741270Z"
 }
