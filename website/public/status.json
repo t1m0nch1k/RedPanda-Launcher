@@ -1,9 +1,9 @@
 {
   "services": {
-    "modrinth": {
+    "elyby": {
       "status": "outage"
     },
-    "elyby": {
+    "modrinth": {
       "status": "outage"
     },
     "minecraft-auth": {
@@ -19,5 +19,5 @@
       "status": "unknown"
     }
   },
-  "checkedAt": "2026-12-27T08:19:47.0556420Z"
+  "checkedAt": "2026-12-27T15:32:15.5439228Z"
 }
