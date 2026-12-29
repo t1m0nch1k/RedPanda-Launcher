@@ -82,6 +82,8 @@ export function Footer() {
               <li>
                 <Link href="/wiki">Wiki</Link>
                 <Link href="/migration">Переход с другого лаунчера</Link>
+                <a href="https://github.com/t1m0nch1k/RedPanda-Launcher/blob/main/CODE_SIGNING.md">Code signing policy</a>
+                <a href="https://github.com/t1m0nch1k/RedPanda-Launcher/blob/main/PRIVACY.md">Конфиденциальность лаунчера</a>
                 <Link href="/security">Центр безопасности</Link>
                 <Link href="/faq" className="hover:text-foreground transition-colors flex items-center gap-1">
                   <span>База знаний (FAQ)</span>
