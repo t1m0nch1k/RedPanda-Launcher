@@ -1,5 +1,4 @@
 {
-  "checkedAt": "2026-12-29T06:11:25.5376363Z",
   "services": {
     "elyby": {
       "status": "outage"
@@ -19,5 +18,6 @@
     "redpanda-cdn": {
       "status": "unknown"
     }
-  }
+  },
+  "checkedAt": "2026-12-29T15:03:22.9246973Z"
 }
