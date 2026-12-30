@@ -1,14 +1,14 @@
 {
-  "checkedAt": "2026-12-30T17:28:33.7940521Z",
+  "checkedAt": "2026-12-30T22:54:06.4137272Z",
   "services": {
-    "elyby": {
-      "status": "outage"
+    "minecraft-auth": {
+      "status": "operational"
     },
     "modrinth": {
       "status": "outage"
     },
-    "minecraft-auth": {
-      "status": "operational"
+    "elyby": {
+      "status": "outage"
     },
     "curseforge": {
       "status": "unknown"
