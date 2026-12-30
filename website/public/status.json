@@ -1,10 +1,10 @@
 {
-  "checkedAt": "2026-12-30T09:46:53.3720832Z",
+  "checkedAt": "2026-12-30T17:28:33.7940521Z",
   "services": {
-    "modrinth": {
+    "elyby": {
       "status": "outage"
     },
-    "elyby": {
+    "modrinth": {
       "status": "outage"
     },
     "minecraft-auth": {
